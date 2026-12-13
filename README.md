@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./agentic-dfir-hero.png" alt="Agentic-DFIR — Autonomous DFIR Agent" width="100%">
+  <img src="https://raw.githubusercontent.com/Juwon1405/agentic-dfir/18e8f4d682f82f18f09895a24f5912fd219cfbaa/agentic-dfir-hero.png" alt="Agentic-DFIR. Read-only tools. Traceable findings." width="100%">
 </p>
 
 <p align="center">
@@ -11,29 +11,36 @@
   <img src="https://img.shields.io/badge/audit-SHA--256%20chained-22c55e.svg" alt="audit SHA-256 chained">
 </p>
 
-# Agentic-DFIR — Autonomous DFIR Agent for the SIFT Workstation
+# Agentic-DFIR
 
-> *An autonomous DFIR agent that thinks like a senior analyst.*
-> *Architecture-first, not prompt-first.*
-
-**License:** MIT
-**Status:** 🟢 Stable release line (2.0.0); runs end-to-end offline, self-correction path validated.
-
----
+Agentic-DFIR helps digital forensics and incident response teams investigate
+collected evidence. It follows a playbook to build a timeline, test competing
+explanations and trace findings back to the records that support them.
 
 ## What it is
 
-Agentic-DFIR is an autonomous AI agent that sits on top of the [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation), runs a senior-analyst-style reasoning loop with architectural evidence-integrity guarantees, and produces a courtroom-traceable report of its findings. It is not a replacement for Velociraptor, KAPE, Timesketch, Plaso, or any SIEM/EDR — those are the layers underneath. The agent is given exactly 48 typed, read-only native forensic functions plus 25 SIFT Workstation tool adapters through a custom MCP server; anything outside that surface — `execute_shell`, `write_file`, `mount`, `eval` — does not exist and cannot be called regardless of what the prompt says. Evidence integrity is a property of the system's shape, not a rule the agent is asked to follow. The full account — the pitch, the bet behind it, the target case class and the development approach — is [`docs/overview.md`](./docs/overview.md).
+The agent reads artifacts through a set of read-only MCP tools. Native Python
+parsers handle common formats. Optional adapters connect to specialist tools
+such as Volatility 3, Plaso and YARA.
+
+A SHA-256 audit chain links each recorded call to a digest of its output.
+Analysts can use the log to check how the agent reached a conclusion.
+See the [project overview](./docs/overview.md) for the investigation workflow.
 
 ## Architectural guarantees
 
-Each of these is checkable from the repository; the long form is in [`docs/overview.md`](./docs/overview.md#architectural-guarantees).
+- **Read-only tools.** The MCP server exposes 48 native functions and 25
+  optional adapters. The [boundary tests](./tests/test_mcp_bypass.py)
+  check which operations are available.
 
-- **The bypass test is in the demo.** `bash examples/demo-run.sh` ends with the agent attempting to call `execute_shell` and getting `ToolNotFound` — the boundary is architectural, not promised. The adversarial version is [`tests/test_mcp_bypass.py`](./tests/test_mcp_bypass.py).
-- **Every claim is auditable.** Every finding carries the `audit_id`s of the MCP calls that produced it; `python3 -m dfir_audit trace examples/out/ref-01/audit.jsonl F-013` resolves a finding in the reference run back to the exact call, source artifact and output hash.
-- **The senior-analyst loop is encoded methodology.** [Playbook v3](./dfir_playbook/senior-analyst-v3.yaml) is a ten-phase YAML methodology whose every framework block cites its source — see [`dfir_playbook/README.md`](./dfir_playbook/README.md).
-- **The contradiction handler forces revision.** When MFT timestamps disagree with EVTX events the agent halts, flags `UNRESOLVED`, and revises its hypothesis instead of picking a winner — see the [pass-the-hash case study](./docs/case-pth-timestomp.md).
-- **73 tools, full suite green, 0 destructive ops.** 48 native forensic functions + 25 SIFT Workstation tool adapters = 73 typed read-only MCP tools; zero destructive operations possible by construction. `bash examples/demo-run.sh` and `python3 -m pytest` confirm it on a fresh clone.
+- **Traceable findings.** Follow an audit ID back to a recorded call and
+  its output digest in the [reference run](./examples/out/ref-01/audit.jsonl).
+
+- **Investigation playbook.** The [analyst playbook](./dfir_playbook/senior-analyst-v3.yaml)
+  guides the agent through ten phases of an investigation.
+
+- **Conflicting evidence.** The [timestamp case](./docs/case-pth-timestomp.md)
+  shows why a proposed sequence of events can need revision.
 
 ## Quick start
 
@@ -63,7 +70,10 @@ collection (collect → adapt → analyze), are in
 
 ![Agentic-DFIR Architecture](./docs/dfir-architecture.png)
 
-The custom MCP server (`dfir_mcp`) is the primary enforcement layer — the agent has no `execute_shell()`, destructive commands are not refused but absent — and every call it makes is recorded by `dfir_audit` in a SHA-256-chained JSONL file that fails verification if rewritten. The agent loop (`dfir_agent`), the correlation engine (`dfir_corr`) and the playbook (`dfir_playbook`) sit on top of that boundary, and evidence is mounted read-only at the OS level before the agent is ever started; the five packages, the data flow between them and the design rationale are in [`docs/architecture.md`](./docs/architecture.md).
+The MCP server restricts tool access. The agent follows a playbook,
+compares events and records calls in a hash chain. Mount the evidence
+read-only before analysis. See [Architecture](./docs/architecture.md)
+for the data flow and [Threat model](./docs/threat-model.md) for limits.
 
 ## Documentation
 
@@ -75,7 +85,7 @@ All long-form documentation lives under [`docs/`](./docs/README.md); each packag
 | | [Quick start](./docs/QUICKSTART.md) | Three ways to run: the deterministic demo, the bundled benchmarks, your own evidence. |
 | | [Overview](./docs/overview.md) | What Agentic-DFIR is and is not, why it exists, the target case class, the guarantees, how it is developed. |
 | | [Operator guide](./docs/operator-guide.md) | Install, requirements, evidence-mounting discipline, both run modes, reading and verifying the output, running the tests. |
-| | [Running on SIFT](./docs/running-on-sift.md) | SIFT-specific setup from a fresh VM to a verified run. |
+| | [Linux workstation setup](./docs/running-on-sift.md) | Optional tools and environment checks. |
 | | [Troubleshooting](./docs/troubleshooting.md) | Known issues and resolutions, grouped by install, runtime and evidence handling. |
 | | [FAQ](./docs/faq.md) | Short answers to the first questions, each linking to the page that goes deeper. |
 | | [Glossary](./docs/glossary.md) | DFIR, agent and MCP terms as the project uses them. |
@@ -86,7 +96,7 @@ All long-form documentation lives under [`docs/`](./docs/README.md); each packag
 | | [Comparison with adjacent tools](./docs/comparison.md) | Where Agentic-DFIR sits relative to Velociraptor, KAPE, Plaso, Timesketch, SIEM/EDR and AI agent frameworks. |
 | Architecture and tool surface | [Architecture](./docs/architecture.md) | The five packages, the repository layout, DuckDB and the audit chain, the three evidence-protection layers. |
 | | [MCP function catalog](./docs/mcp-function-catalog.md) | Every one of the 48 native functions: artifact, purpose, MITRE mapping, reference. |
-| | [SIFT Workstation adapter layer](./docs/sift-adapter-layer.md) | The 25 adapters over Volatility 3, Eric Zimmerman tools, YARA and Plaso, and the contract each must satisfy. |
+| | [External tool adapters](./docs/sift-adapter-layer.md) | The 25 adapters over Volatility 3, Eric Zimmerman tools, YARA and Plaso, and the checks each adapter must pass. |
 | | [Platform support](./docs/platform-support.md) | Host and target platforms, functions by platform, adapters by tool family, MITRE tactic coverage. |
 | | [Live mode](./docs/live-mode.md) | Claude driving `dfir-mcp` over stdio: authentication, the loop, outputs, token accounting, wire-level tests. |
 | | [`dfir_mcp`](./dfir_mcp/README.md) | The read-only MCP server: surface registration, guards, running it, the tests that hold the boundary. |
@@ -122,7 +132,7 @@ The collection layer is intentionally not part of this repository; the full tabl
 
 ## Acknowledgments
 
-Agentic-DFIR is authored and maintained by [@Juwon1405](https://github.com/Juwon1405). All architectural design, the typed MCP tool surface (native pure-Python + SIFT Workstation adapters), the senior-analyst playbook, audit chain, contradiction handler, agent loop, and test suite are original work.
+[Juwon Bang](https://github.com/Juwon1405) designed and maintains Agentic-DFIR.
 
 **Community contributions accepted:**
 
@@ -136,7 +146,7 @@ MIT — see [LICENSE](./LICENSE).
 
 ## Author
 
-**Bang Juwon** &nbsp;·&nbsp; 방주원 &nbsp;·&nbsp; 優心 (ゆうしん, *yushin*)
+**Bang Juwon** (yushin)
 
 DFIR practitioner & detection engineer based in Tokyo. Goes by **yushin** in shells, terminals, and most places that aren't legal documents.
 
