@@ -30,7 +30,8 @@ runtime package surface — they are repository tooling.
 
 ## Assets
 
-- **`regenerate_hero.py`** — draws the hero (`agentic-dfir-hero.png`), the
-  social-preview thumbnail (`agentic-dfir-thumbnail.png`) and the documentation
-  index banner (`docs/banner.png`, the header of `docs/README.md`) from scratch,
-  deterministically. Asset regeneration only — not a runtime path.
+Run `python3 scripts/regenerate_hero.py` with Pillow installed to render
+`agentic-dfir-hero.png`, `agentic-dfir-thumbnail.png` and `docs/banner.png`.
+The layouts share the synthetic illustration in `scripts/evidence-layers.png`.
+For matching typography, use Avenir Next on macOS. Other systems use a fallback.
+The application has no dependency on these assets or Pillow.
