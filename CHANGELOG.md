@@ -92,7 +92,7 @@
   standard library only: every relative link and `#anchor` resolves (GitHub
   slug rules); every documented command exists (`python3 -m dfir_*` and
   `scripts.*` modules, `scripts/*.py`, `scripts/eval/*.py`, `examples/*.sh`,
-  `analyze.py`); every tool-surface count (total / native / SIFT) equals what
+  `analyze.py`), every tool count (total, native and external) equals what
   `dfir_mcp.list_tools()` registers; the newest released version in
   `CHANGELOG.md` equals the version in every `*/pyproject.toml`; and every
   "N ground-truth findings" phrase equals the number of findings in the bundled
@@ -179,7 +179,7 @@ baseline.
 - **Append-only history ledger** with `out/` rotation.
 
 ### Changed
-- Host pinned to Linux (Ubuntu / SIFT); OS / Python / library deps documented.
+- Pinned the host to Ubuntu Linux and documented OS, Python and library dependencies.
 - Agent iteration ceiling raised to 25 (optional).
 
 ### Fixed
@@ -224,8 +224,8 @@ not efficient; v1.0.1 reworked the platform, and v1.0.2 finalises it as the
 - OS-aware `scripts/install.sh` (`--os auto|ubuntu|centos|macos`,
   `--install-sift/--skip-sift`, `--install-eztools/--skip-eztools`,
   `--adapter-dir`, `--yes`, `--help`); installs into the active interpreter; clones+installs the collector
-  adapter; stages Eric Zimmerman Tools from the .NET 9 builds; SIFT via `cast`
-  only when present.
+  adapter and stages Eric Zimmerman Tools from the .NET 9 builds. The optional
+  workstation installation requires `cast`.
 - Downloader: shared browser-like `DEFAULT_HTTP_HEADERS` on every request
   (incl. resumed range requests), pure-Python streaming split-concat,
   `--dry-run` and `--check-urls`.
@@ -281,7 +281,7 @@ below into a single versioned baseline.
   comments dropped in favor of running `pytest` to count tests. ATT&CK coverage restated as "108 references across 69 unique
   techniques."
 - Wiki MCP-function catalog synced to the live tool surface (47 native + 25
-  SIFT adapters).
+  external adapters).
 
 ### Fixed
 - `README` examples tree now matches the git-tracked entries exactly.
@@ -290,7 +290,7 @@ below into a single versioned baseline.
 - Corrected a stale tool-count glyph (35 -> 47) in a run screenshot.
 
 ### Surface at release (measured at release time; reproduce via the README Verify block)
-- 72 MCP tools = 47 native pure-Python functions + 25 SIFT-tool adapters
+- 72 MCP tools = 47 native pure-Python functions + 25 external tool adapters
 - 116 tests (102 `tests/` + 14 `dfir_corr/tests/`), green on a clean clone
 - 11 case studies, 99 ground-truth findings (108 ATT&CK references / 69 unique)
 - recall 1.0 / FPR 0.0 / hallucination 0 on both reference and realistic variants
@@ -518,9 +518,9 @@ more robustness item now patched in this release.
   Changed `assert len(native) >= 35` to `== 47`. A floor-based check
   let the surface drift silently — exact equality now catches both
   regressions and unannounced additions.
-- **Corrected `dfir_mcp/pyproject.toml` description string.** Was
-  `'60 tools: 35 native + 25 SIFT'` (v0.5 numbers); now
-  `'72 tools: 47 native + 25 SIFT'` and notes the dfir-corr pairing.
+- **Updated the MCP package description.** The count rose from 60 to 72 tools
+  as the native set grew from 35 to 47. Both versions included 25 external
+  adapters. The description also mentions dfir-corr.
 - **Pinned `duckdb>=1.0.0,<2.0`** in both `dfir_mcp` and `dfir_corr`
   pyproject. DuckDB API evolves quickly and a 2.0 break would
   silently brick the correlation engine.
@@ -638,7 +638,7 @@ Total test suite: **75 green** (up from 68).
 
 | Surface | Value |
 |---|---:|
-| MCP surface (47 native + 25 SIFT) | 72 |
+| MCP tools (47 native + 25 external adapters) | 72 |
 | Total ground-truth findings | 99 |
 | Ground-truth coverage (implemented / expected) | 32 / 36 (89%) |
 | Bundled case studies | 11 |
@@ -762,7 +762,7 @@ USB noise records around the IP-KVM (VID 0557 PID 2419 ATEN) signal.
 
 | Surface | Count |
 |---|---|
-| MCP surface (47 native + 25 SIFT) | 72 |
+| MCP tools (47 native + 25 external adapters) | 72 |
 | Total ground-truth findings | 99 (Layer 1 = 69, Layer 2 = 30) |
 | Bundled case studies | 11 |
 | Internal cases (Layer 1) | 8 (01–07, 11) |
@@ -809,14 +809,13 @@ Numbers now live in exactly five places:
 - `tests/test_mcp_surface.py` (canonical name set — code-level invariant)
 - `CHANGELOG.md` historical entries (period-specific facts)
 
-Every other surface uses natural-language phrasing (`the typed MCP
-surface`, `native pure-Python + SIFT Workstation adapters`, `broad MITRE
-ATT&CK enterprise coverage`).
+Other sections describe native Python tools, external adapters and MITRE
+ATT&CK coverage without hard-coded counts.
 
 ### Fixed — CI workflow + demo script + install script hardcoded assertions
 
 - `.github/workflows/ci.yml`: removed `assert len(native) == 36`, replaced
-  with invariant checks (count > 0, native + sift == total, no forbidden
+  with invariant checks (count > 0, native + external == total, no forbidden
   tool names on wire). Job name no longer references a specific count.
 - `examples/sift-adapter-demo.sh`: removed `assert len(tools) == 61` and
   related count assertions.
@@ -877,7 +876,7 @@ binary to each incident host without leaving the analysis server.
 
 ### Updated counters
 
-- Surface: expanded with six new native supply-chain IOC sweep functions, bringing the typed MCP surface to its current shipping size (native pure-Python + SIFT Workstation adapters)
+- Added six native functions for checking supply-chain indicators alongside the existing Python tools and external adapters.
 - Tests: twelve new tests for the supply-chain module, all passing on a fresh clone
 - MITRE ATT&CK tactics: enterprise tactic coverage unchanged at the existing breadth, with deeper sub-technique coverage in TA0001 / TA0003 / TA0006
 
@@ -1042,7 +1041,7 @@ structured errors instead of crashes or silent SQL execution.
 
 - **`tests/test_live_mcp.py`** — `test_live_mode_subprocess_dryrun` had
   `assert "35 tools visible" in result.stderr`, which started failing
-  in v0.5 when 25 SIFT adapters joined the surface. Updated to 60.
+  in v0.5 when 25 external adapters joined the registry. Updated to 60.
 
 ### Added
 
@@ -1074,7 +1073,7 @@ verify the fixes do what the diff says they do.
 
 - **`agentic-dfir-hero.png` regenerated.** Removed embedded numeric stats
   (35 / 11-12 / 20-20 / 0) which had silently gone stale after the v0.5
-  SIFT adapter expansion. Replaced with permanent design-principle
+  adapter expansion. Replaced with permanent design-principle
   words at the same visual rhythm:
 
       Before                          After
@@ -1091,7 +1090,7 @@ verify the fixes do what the diff says they do.
       Before (drifted with each release)         After (permanent)
       ─────────────────────────────────────────  ───────────────────────
       MITRE ATT&CK-11/12 tactics                 MITRE ATT&CK aligned
-      MCP tools-35 native + 25 SIFT              MCP read-only
+      MCP tools-35 native + 25 external          MCP read-only
       tests-20/20 passing                        audit SHA-256 chained
 
 ### Added
@@ -1104,23 +1103,19 @@ verify the fixes do what the diff says they do.
 
 ### Fixed (full-surface QA pass)
 
-After the v0.5 SIFT adapter layer landed, several surfaces still cited
-older counts. This pass synchronizes every surface to v0.5 reality:
+Several documents still listed the counts from before v0.5 added external
+adapters. This update corrected those totals.
 
 - **README.md** — 4 stale references to `20-test suite` / `20 tests` /
   `All 20 pass` / `20/20 count` updated to `22-test suite` /
   `22 tests` / `All 22 pass` / `22/22 count`.
 
-- **docs/live-mode.md** — `the 35 functions` → `the 60 functions on
-  the typed MCP surface (35 native + 25 SIFT adapters)`.
-
-- **docs/accuracy-report.md** — section heading `MCP surface — 35
-  functions` → `MCP surface — 60 functions (35 native + 25 SIFT
-  Workstation adapters)`.
+- **docs/live-mode.md** and **docs/accuracy-report.md** — updated the tool
+  count from 35 to 60 (35 native tools and 25 external adapters).
 
 - **docs/case-pth-timestomp.md** — both references to `dfir-mcp, 35
   typed functions` and `enumerated to **35 typed forensic
-  functions**` updated to include the SIFT adapter layer.
+  functions**` updated to include external adapters.
 
 - **Wiki — 13 pages updated** (separate commit on .wiki repo):
   About-the-name, Architecture-deep-dive, Architecture-first-vs-prompt-first,
@@ -1151,13 +1146,11 @@ older counts. This pass synchronizes every surface to v0.5 reality:
   outside historic CHANGELOG entries
 (docs(qa): document v0.5.1 QA hardening pass in CHANGELOG, refresh README test/package counts)
 
-## [v0.5.0] — 2026-05-02 — SIFT Workstation tool adapter layer
+## [v0.5.0] — 2026-05-02 — External tool adapters
 
-### Added (SIFT Workstation adapter layer)
+### Added
 
-This release builds on the custom MCP server design by
-adding 25 typed read-only adapters around the canonical SIFT Workstation
-DFIR toolchain.
+The MCP server gained 25 typed, read-only adapters for external forensic tools.
 
 - **`dfir_mcp/sift_adapters/`** — new subpackage containing wrappers around:
   - **Volatility 3 v2.27** (12 plugins) — windows.{pslist, pstree, psscan,
@@ -1183,17 +1176,17 @@ DFIR toolchain.
   - All 25 adapters register via `@tool` decorator
   - No collision with native tool names
   - Every adapter has a well-formed JSON Schema
-  - Path traversal is blocked at the SIFT-adapter layer (not just native)
+  - Both native tools and external adapters reject path traversal
   - Null bytes are blocked
   - Missing-binary error path is clean and actionable
-  - Total tool count is exactly 60 (35 native + 25 SIFT)
+  - Total tool count is exactly 60 (35 native + 25 external adapters)
 
 ### Architectural invariants preserved
 
 - **Read-only boundary intact.** Adapters subprocess into binaries but
   do NOT expose `execute_shell`, `write_file`, or any path that would
   let an LLM jailbreak escape the read-only contract.
-- **EVIDENCE_ROOT sandbox shared.** SIFT adapters use the same
+- **Shared EVIDENCE_ROOT sandbox.** External adapters use the same
   `_safe_resolve()` as native tools. The agent cannot reach `/etc`,
   `~/`, or anywhere outside `DFIR_EVIDENCE_ROOT` regardless of layer.
 - **Audit chain compatible.** Every adapter returns SHA-256 of its
@@ -1208,12 +1201,12 @@ DFIR toolchain.
 
 ### Updated
 
-- **README.md** — hero badge now shows `35 native + 25 SIFT` MCP tools.
-  New SIFT Workstation alignment section explains how the adapter
-  layer fits the custom MCP server design. Hero numbers updated from
+- **README.md** — the badge listed 35 native tools and 25 external adapters.
+  A new section explained how the adapters fit into the MCP server.
+  The banner counts changed from
   `35/20/20/0` to `60/22/22/0`.
 - **`tests/test_mcp_surface.py`** — exact-set assertion expanded to
-  include 25 new SIFT tool names.
+  include 25 new adapter names.
 - **`tests/test_mcp_bypass.py`** — POSITIVE surface set expanded; the
   NEGATIVE surface (forbidden function names) is unchanged because
   no destructive primitive was added.
@@ -1221,14 +1214,13 @@ DFIR toolchain.
 
 ### Verified
 
-- All 22 test files pass (20 native + 2 new SIFT-adapter tests).
+- All 22 test files pass (20 native + 2 new adapter tests).
 - `python3 -c "from dfir_mcp import list_tools; print(len(list_tools()))"`
   returns 60.
 - No new destructive primitives. NEGATIVE surface (`execute_shell`,
   `write_file`, `mount`, etc.) remains unbreached.
-- Demo run still completes in <700ms on fresh clone (when SIFT
-  binaries are absent — the adapters never get called and demo uses
-  native tools).
+- The demo used only native tools and completed in under 700 ms on a fresh
+  clone without external binaries.
 
 ## [Playbook v3.1] — 2026-05-01 — Yamato Security external references
 
@@ -1375,7 +1367,7 @@ re-baseline. Tracked at issue #44.
 
 - **`dfir_playbook/senior-analyst-v2.yaml`** (the methodology-baseline playbook) —
   comprehensive senior-analyst playbook synthesizing Mandiant M-Trends
-  2026 + Targeted Attack Lifecycle, SANS PICERL, Lockheed Cyber Kill
+  2026 + Targeted Attack Lifecycle, the PICERL incident response cycle, Lockheed Cyber Kill
   Chain, David Bianco's Pyramid of Pain + Hunting Maturity Model,
   Diamond Model, MITRE ATT&CK v16, F3EAD framework, NIST SP 800-61/86/150,
   The DFIR Report 2024-2026 case studies (BlackSuit, Akira, Fog, Lynx,
@@ -1430,7 +1422,7 @@ re-baseline. Tracked at issue #44.
 - **`dfir_playbook/senior-analyst-v2.yaml`** — comprehensive playbook
   synthesizing frontline DFIR methodology (the methodology-baseline playbook, 7
   contradiction triggers, 25 grounded references). Sources:
-  Mandiant M-Trends 2026, Targeted Attack Lifecycle, SANS PICERL,
+  Mandiant M-Trends 2026, Targeted Attack Lifecycle, the PICERL incident response cycle,
   Cyber Kill Chain, MITRE ATT&CK v16, David Bianco's Pyramid of
   Pain & Hunting Maturity Model, Diamond Model, F3EAD; The DFIR
   Report 2024-2026 case studies (BlackSuit, Akira AA24-109A,
@@ -1501,7 +1493,7 @@ functions for the most-asked-for Linux and macOS artifacts:
 
 - `parse_auditd_log` — Linux kernel-level syscall audit (`/var/log/audit/audit.log`).
   Filters by syscall, key, executable, time window. Reference:
-  Red Hat RHEL Security Guide ch.7, SANS FOR577.
+  Red Hat RHEL Security Guide ch.7, FOR577.
 
 - `parse_systemd_journal` — Unified system log
   (`journalctl -o json --no-pager > journal.ndjson`). Filter by unit,
@@ -1512,7 +1504,7 @@ functions for the most-asked-for Linux and macOS artifacts:
   detection (15 named patterns, each mapped to a MITRE technique).
   Detects encoded payloads, reverse shells, SSH key insertion,
   history clearing, SUID escalation, kernel-module load.
-  Reference: SANS FOR577, MITRE ATT&CK T1059.004 / T1070.003 /
+  Reference: FOR577, MITRE ATT&CK T1059.004 / T1070.003 /
   T1098.004 / T1105.
 
 - `parse_launchd_plist` — macOS LaunchAgent / LaunchDaemon plist
@@ -1526,7 +1518,7 @@ functions for the most-asked-for Linux and macOS artifacts:
 
 New wiki page [MCP-function-catalog](https://github.com/Juwon1405/agentic-dfir/wiki/MCP-function-catalog)
 enumerates all 35 functions with: primary OS / artifact, MITRE
-mapping, and published reference (SANS course / paper / vendor doc /
+mapping, and published reference (course / paper / vendor doc /
 open-source tool) so reviewers can audit where the detection logic
 comes from.
 

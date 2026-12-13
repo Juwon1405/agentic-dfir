@@ -2,18 +2,11 @@
 
 **Tier:** external-evaluation (public dataset, downloaded on demand)
 
-> **Why this case exists.** Cases 01-07 use synthetic evidence authored
-> by the project. This case is the first integration with a
-> **community-verified, third-party benchmark dataset** — NIST's
-> CFReDS Hacking Case, published in the mid-2000s and cited in
-> hundreds of academic forensics courses and SANS GCFE / GCFA prep
-> materials.
->
-> The point of this case is **not** to claim "dfir-mcp solves the
-> Hacking Case" — that would be dishonest. The point is to **measure
-> honestly what dfir-mcp v0.5.3 can and cannot do** against an
-> external dataset that none of the project's authors generated, and
-> to use that measurement to drive Phase 2 prioritization.
+> **Why this case exists.** The first seven self-evaluation cases use
+> synthetic evidence created for this project. This case uses the public
+> NIST CFReDS Hacking Case to evaluate dfir-mcp v0.5.3 against a dataset
+> created outside the project. The results document coverage gaps and
+> help prioritize Phase 2 work.
 
 ## Source
 

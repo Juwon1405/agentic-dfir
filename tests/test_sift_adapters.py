@@ -148,7 +148,7 @@ def test_plaso_storage_uses_derived_root_not_evidence_root(tmp_path):
 
 
 def test_missing_tool_raises_clean_error():
-    """When a SIFT binary is missing, error message is clear and includes install hint."""
+    """A missing external binary produces an error with an installation hint."""
     # Set env var to a non-existent binary path
     original = os.environ.get("DFIR_VOLATILITY3_BIN")
     os.environ["DFIR_VOLATILITY3_BIN"] = "/nonexistent/vol-binary-XYZ"
