@@ -25,7 +25,10 @@ without running the external binaries. The model tests use scripted responses.
 | File | Covers |
 |---|---|
 | `test_investigation_cli.py` | Local evidence checks, output boundaries and explicit mode selection |
-| `test_investigation_review.py` | Evidence citations, separate reviewer session and model disagreement using synthetic records |
+| `test_investigation_review.py` | Separate MCP sessions for analysis, challenge and review with synthetic records |
+| `test_challenge_gates.py` | Citation quality, source diversity and embedded instructions |
+| `test_run_verification.py` | Manifest, audit and cross-file consistency checks |
+| `test_agent_trace.py` | Offline transcript reconstruction and ambiguous tool results |
 | `test_parse_jsonl_events.py` | Bounded JSON Lines parsing and line references |
 | `test_mcp_inventory.py` | Tool schemas, handler defaults, SDK discovery and native dispatch |
 | `test_mcp_protocol.py` | Transport errors, schema isolation and invalid values |

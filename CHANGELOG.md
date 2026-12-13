@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-14 — Adversarial self-review and offline analysis
+
+- Run a separate counterevidence search for cited claims, including in
+  single-model investigations. Allow for an extra model pass and its cost.
+- Preserve challenges, disagreements and inconclusive tests. Require fresh
+  citations to complete records with source digests before corroboration.
+- Withhold tool results that match selected embedded instructions. Track
+  withheld calls separately from empty searches.
+- Save a run manifest and check citations, audit chains and decisions
+  offline. Keep the printed manifest digest separately.
+- Examine exported agent transcripts without replaying tool requests.
+- Build a Docker image for offline preflight, MCP and analysis of prepared
+  files. See the [Docker guide](docs/docker.md) and
+  [migration guide](docs/migration-v3.md).
+
 ## [3.1.0] — 2026-12-14 — Collection analysis and evidence review
 
 - Add 36 native tools, four disk image adapters and six packet capture adapters.
@@ -1495,22 +1510,7 @@ re-baseline. Tracked at issue #44.
 
   Test count: 17 → **20**.
 
-All notable changes to Agentic-DFIR are recorded here.
-
-## [Unreleased]
-
-## [3.1.0] — 2026-12-14 — Collection analysis and evidence review
-
-- Add 36 native tools, four disk image adapters and six packet capture adapters.
-  The [MCP reference](docs/mcp-reference.md) lists all 120 tools.
-- Read raw NTFS file records and W3C log headers. Report incomplete coverage
-  and keep process correlations separate from causal findings.
-- Suggest tools from the complete filename inventory. Compare the catalog
-  between the analyst and reviewer sessions and flag partial responses.
-- Require different file content and full source digests for corroboration.
-  Keep repeated evidence and missing digests in the unresolved list.
-- Add synthetic artifact tests and the [migration guide](docs/migration-v3.md)
-  for report readers. — 2026-04-30
+## [0.4.0] — 2026-04-30
 
 ### Added — v0.4 Linux + macOS expansion (4 new functions, 31 → 35)
 

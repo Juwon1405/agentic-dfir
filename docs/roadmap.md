@@ -1,6 +1,6 @@
 # Roadmap
 
-Version 3.1.0 focuses on investigations using prepared evidence. This source
+Version 3.2.0 focuses on investigations using prepared evidence. This source
 tree contains the new workflow. See the [migration guide](./migration-v3.md)
 for changes to commands and report readers. The historical release table
 below records earlier versions.
@@ -9,7 +9,7 @@ below records earlier versions.
 
 | Phase | Focus | Status |
 |---|---|---|
-| [Phase 1](#phase-1--agentic-dfir) | Examine collected evidence and review individual findings | Earlier releases and version 3.1.0 |
+| [Phase 1](#phase-1--agentic-dfir) | Examine collected evidence and review individual findings | Earlier releases and version 3.2.0 |
 | [Phase 2](#phase-2--agentic-detection-engineering) | Examine gaps in detection coverage | Proposal |
 | [Phase 3](#phase-3--agentic-soc) | Explore supervised triage and response | Design |
 | [Phase 4](#phase-4--broader-agentic-security) | Explore other security workflows | Possible direction |
@@ -22,7 +22,7 @@ versions and playbook versions. Future phases have no committed delivery date.
 ### In one sentence
 
 An analyst can check a collection locally, run a model against its artifacts
-and ask a second model to challenge individual claims.
+and test each cited claim in a fresh session before optional second-model review.
 
 ### What "agentic DFIR" means in Phase 1
 
@@ -30,7 +30,7 @@ The [investigation workflow](./investigations.md) starts with a directory.
 Preflight reports file metadata locally. With explicit authorization, live
 analysis sends the inventory, lead, tool results and proposed findings to
 the model provider. The analyst chooses two distinct model IDs or explicitly
-requests unreviewed candidates.
+chooses self-review without a second model.
 
 ### The architectural guarantees (cannot be loosened by any future Phase)
 
@@ -181,7 +181,7 @@ when a binary is absent.
 | `dfir_agent` (CLI) | Iteration controller, hypothesis tracker, self-correction loop, `--max-iterations` hard cap, `deterministic` and `live` modes |
 | `dfir_audit` (CLI) | SHA-256-chained JSONL logger; `verify / lookup / trace / summary` subcommands; thread-safe under concurrent writers |
 | `dfir_mcp.server_stdio` | **JSON-RPC 2.0 MCP stdio server** — `claude mcp add agentic-dfir -s user -- python3 -m dfir_mcp.server_stdio` |
-| `dfir_playbook/investigation.yaml` | Shared evidence rules and separate analyst and reviewer instructions. |
+| `dfir_playbook/investigation.yaml` | Shared evidence rules and separate instructions for analysis, challenge and review. |
 | `dfir_playbook/senior-analyst-v3.yaml` | **Sample evaluation** — ten-phase senior-analyst methodology with ADS + MaGMa + TaHiTI + HMM industrialization. v2 (methodology baseline) and v1 (quick demo) also bundled. |
 | `dfir_corr/` (extracted package) | Standalone cross-artifact JOIN engine — DuckDB `:memory:`, 9-rule operator-tunable pack. Imports cleanly without `dfir_mcp`. The dfir_mcp wrappers delegate here for backwards-compat MCP wire surface. |
 
@@ -246,6 +246,7 @@ These entries describe earlier releases. See the [changelog](../CHANGELOG.md) fo
 | 2026-09-05 | **v2.0.0** | Project renamed to **Agentic-DFIR**: packages `dfir_audit` / `dfir_mcp` / `dfir_agent` / `dfir_corr` / `dfir_playbook` / `dfir_sigma`, `DFIR_*` environment variables, `dfir-*` CLI aliases. Major bump because import paths changed. |
 | 2026-12-14 | **v3.0.0** | Local preflight for prepared evidence, two-model review, separate audit chains, JSON Lines parsing and targeted Sigma checks. See the [migration guide](./migration-v3.md). |
 | 2026-12-14 | **v3.1.0** | 120 registered tools, file-type hints, packet and disk adapters, and stronger source checks during review. |
+| 2026-12-14 | **v3.2.0** | Adversarial self-review, offline verification, transcript analysis and Docker. |
 
 The bundled ground truth today is 11 cases (8 self-evaluation + 3
 external-evaluation), 94 findings, 102 MITRE technique references, 66 unique

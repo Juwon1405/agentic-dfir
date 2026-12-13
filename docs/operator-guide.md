@@ -81,7 +81,7 @@ python3 analyze.py --version
 python3 scripts/healthcheck.py
 ```
 
-The version command should print `Agentic-DFIR 3.1.0`. The health check uses
+The version command should print `Agentic-DFIR 3.2.0`. The health check uses
 synthetic data. See [troubleshooting](./troubleshooting.md#installing-inside-a-virtual-environment-optional)
 if the packages resolve to a different interpreter.
 
@@ -166,9 +166,13 @@ python3 analyze.py --evidence ./case-001/evidence_root --case-id case-001 --pref
 ```
 
 For analysis, [choose two models or an explicit single-model run](./investigations.md).
-A reviewer can check the proposed findings by making its own tool calls.
+For each cited claim, inspect the alternative explanation and test in
+`challenges.json`. The primary model runs this check in a fresh session.
+A separate reviewer must gather its own evidence before a claim can be
+corroborated. Budget for the challenge even with `--single-model`.
+
 Use `--context` for a lead that needs testing, `--max-iterations` for the
-loop limit and `--out` for the parent directory of your private results
+limit per pass and `--out` for the parent directory of your private results
 (default `out/custom`). Keep case outputs out of version control.
 
 ## Mounting your case as read-only

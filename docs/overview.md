@@ -2,9 +2,10 @@
 
 Agentic-DFIR examines a directory of collected artifacts. A primary model
 works through a playbook, calls read-only tools and proposes findings.
-A second model can examine the same directory in a separate session to
-check those claims. Both models can overlook the same gap. Follow the
-citations and make the final assessment yourself.
+It starts a fresh session to test competing explanations for each cited
+claim. A second model can then check those claims in its own session.
+Both models can overlook the same gap. Follow the citations and make the
+final assessment yourself.
 
 Read the [quick start](./QUICKSTART.md) to check a directory locally and
 the [investigation guide](./investigations.md) for the live workflow.
@@ -19,10 +20,11 @@ The [architecture guide](./architecture.md) describes the components.
 
 ### The 30-second pitch
 
-An analyst might find a timestamp in one record and a conflicting time in a
-second source. The agent can retrieve both, propose a sequence of events and
-ask the reviewer to look for an alternative explanation. A missing record
-or a parser error can leave that question unresolved.
+Suppose two logs appear to disagree about when a session ended. The
+primary model proposes an event sequence, then tests whether a time zone
+difference could explain the conflict. It retrieves evidence for that
+test in a new session. If a record lacks an offset, the sequence may
+remain unresolved.
 
 The MCP server exposes [typed forensic functions](./mcp-function-catalog.md)
 and [external adapters](./sift-adapter-layer.md). It offers no general shell or
@@ -81,7 +83,7 @@ The bundled demo case exercises the IP-KVM remote-hands pattern end-to-end; its 
 - [Playbooks](../dfir_playbook/README.md) describe the investigation steps.
 - The [timestamp case](./case-pth-timestomp.md) illustrates a conflict between two sources.
 - [Platform support](./platform-support.md) lists parsers and target systems.
-- The [investigation guide](./investigations.md) explains how each reviewer cites its own tool calls.
+- The [investigation guide](./investigations.md) explains how each role cites its own tool calls.
 
 ## Development approach
 

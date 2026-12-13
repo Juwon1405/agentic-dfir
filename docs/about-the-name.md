@@ -22,7 +22,7 @@ and the playbook revision have separate numbering.
 
 ### Phase 1 (current) — Agentic DFIR
 
-The [investigation workflow](./investigations.md) in the 3.1.0 source tree
+The [investigation workflow](./investigations.md) in the 3.2.0 source tree
 starts with a local evidence check. Live analysis can use a second model
 to challenge the proposed findings. The [collection adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter)
 is an optional companion for preparing artifacts.

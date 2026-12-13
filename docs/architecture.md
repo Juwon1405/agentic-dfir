@@ -1,9 +1,10 @@
 # Architecture
 
 The [investigation CLI](./investigations.md) starts with a prepared evidence
-directory. The analyst and reviewer each have a separate tool session. The
-reviewer sees the proposed claims, so this is a challenge pass, not a blind
-replication. The [threat model](./threat-model.md) explains the limitations.
+directory. Each role starts a separate conversation and MCP session. The
+primary model proposes findings and then challenges them. The optional
+second model sees the claims and proposed tests. Agreement can reflect a
+shared error. The [threat model](./threat-model.md) explains the limitations.
 
 ## Thesis
 
@@ -80,21 +81,28 @@ Editable source: [`dfir-architecture.drawio`](./dfir-architecture.drawio).
 2. **Primary analysis.** With `--live`, the model queries the MCP server and
    proposes findings with references to results. The controller checks cited
    excerpts against the text available to that model.
-3. **Review.** With `--review-model ID`, a separate model receives the claims
-   with valid citations and uses its own tool calls. A claim may be disputed,
-   lack sufficient evidence, or receive support. With `--single-model`, no
-   reviewer runs.
-4. **Analyst verification.** Examine the source records, conflicting evidence
-   and limitations. The [audit chain](./threat-model.md#what-the-audit-chain-proves)
-   lets you check the recorded sequence of calls. It cannot validate an
-   interpretation of those records.
+3. **Adversarial self-review.** The primary model tests an alternative
+   explanation for each cited claim in a fresh session. It records the
+   test, the evidence and whether the claim survived.
+4. **Second model.** With `--review-model ID`, a separate model receives
+   the claims, alternatives and tests. It queries the evidence itself.
+   With `--single-model` the run ends with candidates for human review.
+5. **Report.** The controller checks both assessments. A contradicted or
+   unresolved claim cannot enter `findings.json`. Examine the source
+   records, conflicts and limitations before acting. The
+   [audit chain](./threat-model.md#what-the-audit-chain-proves) lets you
+   check the sequence of calls.
 
 A live model can receive case context, file names, proposed findings and
-tool output. Confirm that the transfer is permitted before either pass.
+tool output. Confirm that the transfer is permitted before the run.
 The operator prepares the read-only mount and controls the destination
 for logs, derived artifacts and reports.
 
-Both sessions record a digest of their tool declarations. If these digests differ, review stops. A supporting reviewer must provide a verified citation from different file content. Read [the digest comparison rules](./investigations.md#how-review-handles-duplicate-evidence) before interpreting a result.
+Every session records a digest of its tool declarations. A mismatch stops
+the investigation. To corroborate a claim, both the challenge and reviewer
+must cite file content that differs from the analyst's cited sources.
+Read [the digest comparison rules](./investigations.md#how-review-handles-duplicate-evidence)
+before interpreting a result.
 
 ### How the controller admits a finding
 
@@ -235,7 +243,7 @@ In the scripted reference run, use `python3 -m dfir_audit trace examples/out/ref
 
 ### `dfir-playbook` — YAML sequencing rules
 
-For live investigations, [`investigation.yaml`](../dfir_playbook/investigation.yaml) defines shared instructions and the analyst and reviewer roles. Sample evaluation uses the separate senior-analyst series. See [`../dfir_playbook/senior-analyst-v3.yaml`](../dfir_playbook/senior-analyst-v3.yaml) (default — industrialization release) or [`v2`](../dfir_playbook/senior-analyst-v2.yaml) (methodology baseline) or [`v1`](../dfir_playbook/senior-analyst-v1.yaml) (quick demo).
+For live investigations, [`investigation.yaml`](../dfir_playbook/investigation.yaml) defines shared instructions and the analyst, challenge and reviewer roles. Sample evaluation uses the separate senior-analyst series. See [`../dfir_playbook/senior-analyst-v3.yaml`](../dfir_playbook/senior-analyst-v3.yaml) (default — industrialization release) or [`v2`](../dfir_playbook/senior-analyst-v2.yaml) (methodology baseline) or [`v1`](../dfir_playbook/senior-analyst-v1.yaml) (quick demo).
 
 ## Why DuckDB
 
@@ -336,9 +344,9 @@ The agent does not quarantine, terminate, or block anything. It
 
 ### No memory across cases
 
-A new investigation creates a separate run directory. The reviewer receives
-the inventory and eligible claims. It cannot use the analyst's call IDs as
-its own evidence.
+A new investigation creates a separate run directory. Each role can cite
+only its own tool results. The reviewer sees the proposed alternative and
+test but receives neither the challenge verdict nor its citations.
 
 ### No prompt-based guardrails
 

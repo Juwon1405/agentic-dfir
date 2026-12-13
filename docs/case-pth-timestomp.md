@@ -56,7 +56,7 @@ We still need to establish who created the scheduled task, whether it ran or
 played any role in the sign-in. Credential reuse remains unconfirmed.”
 
 In a [dual-model investigation](./investigations.md), compare each claim
-in `report.json` with the records cited by the analyst and reviewer. In each
+in `report.json` with the records cited during analysis, challenge and review. In each
 role's directory, follow the citation's `call` in `calls.jsonl` and its
 `audit_id` in `audit.jsonl`. The audit chain stores tool inputs and SHA-256
 digests of outputs. Keep the source exports and any full outputs needed for

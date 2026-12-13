@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 GENESIS_PREV_HASH = "0" * 64
 

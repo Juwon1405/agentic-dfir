@@ -13,15 +13,18 @@
 
 # Agentic-DFIR
 
-**Version 3.1.0** | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
+**Version 3.2.0** | [Docker](./docs/docker.md) | [Self-review](./docs/review-method.md) | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
 
 Agentic-DFIR helps digital forensics and incident response teams examine
 collected evidence with read-only tools.
 
-Start with a local check. For a live investigation, one model follows a
-playbook and proposes findings. A second model checks those claims against
-the evidence in a fresh tool session. An analyst decides what the evidence
-establishes.
+Start with a local check. In a live investigation, the primary model
+proposes findings, then opens a fresh tool session to look for evidence
+that could disprove each claim. A second model can check the claims
+against the collection. You decide what the evidence establishes.
+
+[Check a completed investigation](./docs/run-verification.md) against its
+manifest or [inspect an AI agent transcript](./docs/agent-traces.md) offline.
 
 ## Evidence you can examine
 
@@ -34,7 +37,22 @@ The [MCP reference](./docs/mcp-reference.md) lists **120 tools**. The 85 native 
 | [Collections and timelines](./docs/collection-analysis.md) | File inventory, NTFS records, message headers and web log coverage |
 | [Packet captures and disk images](./docs/offline-adapters.md) | Saved network traffic, partitions and files on raw images |
 
-The reviewer must cite a file with a different content hash to support a finding. Two copies of one artifact cannot meet that requirement. Verify the origin and meaning of each record before drawing a conclusion.
+A finding needs supporting evidence from different file content. Two
+copies of one artifact cannot meet that requirement. Verify the origin
+and meaning of each record before drawing a conclusion.
+
+## Docker quick start
+
+Run from the project root. Use a readable directory outside the checkout.
+
+```bash
+export EVIDENCE_DIR=/absolute/path/to/collection
+docker compose build dfir
+docker compose run --rm -T dfir
+```
+
+The default service inspects the read-only collection with networking
+disabled. See [Docker](./docs/docker.md) for MCP and live investigations.
 
 ## Quick start
 
@@ -51,7 +69,7 @@ python3 analyze.py --version
 python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Check that the version command prints `Agentic-DFIR 3.1.0`. Replace
+Check that the version command prints `Agentic-DFIR 3.2.0`. Replace
 `/path/to/evidence` with a prepared, read-only evidence directory.
 
 Preflight runs locally without an API key. Running `python3 analyze.py` on its
@@ -78,8 +96,9 @@ findings. See the [investigation guide](./docs/investigations.md).
 The reviewer sees the proposed claims, so agreement can still
 reflect a shared error. Check the underlying records and document any gaps.
 
-Use `--single-model` in place of `--review-model "$REVIEW_MODEL"` only when
-you want unreviewed candidates.
+Use `--single-model` in place of `--review-model "$REVIEW_MODEL"` to skip
+the second model. The primary model still challenges cited claims. This
+mode leaves all candidates for human review.
 
 ## How the investigation works
 
@@ -91,6 +110,10 @@ you want unreviewed candidates.
 - **Read-only tools.** The [MCP server](./dfir_mcp/README.md) exposes a
   defined set of forensic functions. It has no general shell or file writer.
   The [boundary tests](./tests/test_mcp_bypass.py) check that restriction.
+
+- **[Adversarial self-review](./docs/investigations.md#adversarial-self-review).**
+  The primary model tests a benign explanation or a possible false positive
+  with new MCP calls. Read `challenges.json` to see the test and its evidence.
 
 - **Evidence review.** Follow the cited tool calls back to the artifacts.
   For a worked example, the [bundled reference case](./docs/case-ip-kvm.md)
@@ -115,7 +138,7 @@ The [documentation index](./docs/README.md) links to the guides and package refe
 |---|---|---|
 | Start here | [Documentation index](./docs/README.md) | Every page in `docs/`, grouped, with a one-line description each. |
 | | [Quick start](./docs/QUICKSTART.md) | Check a prepared directory, run a live investigation, or try the offline demo. |
-| | [Migrate to 3.1.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
+| | [Migrate to 3.2.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
 | | [Investigations](./docs/investigations.md) | Review proposed findings, check citations and interpret the results. |
 | | [Overview](./docs/overview.md) | How the agent examines evidence and checks competing explanations. |
 | | [Operator guide](./docs/operator-guide.md) | Install, requirements, evidence-mounting discipline, both run modes, reading and verifying the output, running the tests. |

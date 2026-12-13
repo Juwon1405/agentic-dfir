@@ -1,0 +1,20 @@
+services:
+  dfir:
+    image: agentic-dfir:3.2.0
+    build: .
+    network_mode: none
+    read_only: true
+    user: "${DFIR_UID:-10001}:${DFIR_GID:-10001}"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    volumes:
+      - type: bind
+        source: ${EVIDENCE_DIR:?Set EVIDENCE_DIR to a prepared evidence directory}
+        target: /evidence
+        read_only: true
+        bind:
+          create_host_path: false

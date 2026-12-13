@@ -1,0 +1,13 @@
+**
+!LICENSE
+!requirements.txt
+!analyze.py
+!dfir_agent/src/dfir_agent/*.py
+!dfir_mcp/src/dfir_mcp/*.py
+!dfir_corr/src/dfir_corr/*.py
+!dfir_audit/src/dfir_audit/*.py
+!dfir_corr/correlation-rules.yaml
+!dfir_playbook/*.yaml
+!dfir_sigma/pack.yml
+!dfir_sigma/rules/*.yml
+!dfir_mcp/src/dfir_mcp/sift_adapters/*.py

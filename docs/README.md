@@ -9,6 +9,11 @@ or regression testing.
 
 ## Start here
 
+- [Docker](./docker.md) covers offline runs and the read-only evidence mount.
+- [Self-review](./review-method.md) explains the challenge tests and research references.
+- [Verify a run](./run-verification.md) checks the manifest and citations.
+- [Agent traces](./agent-traces.md) distinguishes recorded text from tool activity.
+
 - [Move to v3](./migration-v3.md) explains changes to commands, result files and automated checks.
 - [MCP tool reference](./mcp-reference.md) lists the parameters accepted by each registered tool.
 - [Quick start](./QUICKSTART.md) covers installation, the local check, live analysis and the offline demo.

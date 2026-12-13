@@ -10,14 +10,18 @@ import pytest
 from dfir_agent import investigation, live, review
 from dfir_audit import AuditLogger
 
-QUOTE = '"action": "session-ended"'
+QUOTE = '"action": "S-7 session-ended"'
+TERMINATED = '"action": "S-7 terminated"'
+CONNECTED = '"action": "S-7 connected during log rotation"'
+INPUTS = {"A1": "events.jsonl", "C1": "broker.jsonl", "R1": "second.jsonl"}
+DUAL_TURNS = ["first"] * 4 + ["second"] * 2
 
 
 def finding(ref="A1", quote=QUOTE):
     return {
         "id": "F-001",
         "title": "Session ended",
-        "evidence_summary": "The event records an end, with no attributed actor.",
+        "evidence_summary": "Session S-7 ended at 12:00 UTC, with no attributed actor.",
         "citations": [{"call": ref, "quote": quote}],
     }
 
@@ -31,27 +35,70 @@ def decision(verdict="support", ref="R1"):
     }
 
 
+def challenge(outcome="claim_survives", ref="C1", quote=TERMINATED):
+    return {
+        "id": "F-001",
+        "alternative": "Log rotation ended the local record while session S-7 continued.",
+        "test": "Check the connection broker for session S-7 at the same time.",
+        "reason": (
+            "The broker kept S-7 connected across the log rotation."
+            if outcome == "claim_contradicted"
+            else "The broker recorded termination of S-7 at the same time."
+        ),
+        "outcome": outcome,
+        "citations": [{"call": ref, "quote": quote}],
+    }
+
+
+def session_ref(messages):
+    brief = json.loads(messages[0]["content"])
+    if "claims_to_challenge" in brief:
+        return "C1"
+    if "claims_to_check" in brief:
+        return "R1"
+    return "A1"
+
+
 def response(rows):
     return "REPORT: " + json.dumps({"findings": rows, "limitations": ["One export"]})
 
 
 class Messages:
-    def __init__(self, primary, secondary, alias=False):
-        self.scripts = {"first": primary, "second": secondary}
+    def __init__(self, primary, secondary, alias=False, challenge_report=None):
+        self.scripts = {
+            "A1": primary,
+            "C1": response([challenge()])
+            if challenge_report is None
+            else challenge_report,
+            "R1": secondary,
+        }
         self.turns = []
         self.alias = alias
 
     def create(self, *, model, messages, system, **kwargs):
         self.turns.append(model)
+        ref = session_ref(messages)
+        assert model == ("second" if ref == "R1" else "first")
         if len(messages) == 1:
             brief = json.loads(messages[0]["content"])
-            if model == "second":
-                assert "claims_to_check" in brief
-                assert "lead" not in brief and "A1" not in messages[0]["content"]
-                assert "competing explanation" in system[0]["text"]
-            else:
+            if ref == "A1":
                 assert "lead" in brief
-                assert "claims_to_check" not in brief
+            else:
+                assert "lead" not in brief and "A1" not in messages[0]["content"]
+                assert "synthetic untrusted text" not in messages[0]["content"]
+                if ref == "C1":
+                    assert "claims_to_check" not in brief
+                    assert brief["claims_to_challenge"] == [
+                        {k: v for k, v in finding().items() if k != "citations"}
+                    ]
+                else:
+                    assert "claims_to_challenge" not in brief
+                    assert "C1" not in messages[0]["content"]
+                    assert "competing explanation" in system[0]["text"]
+                    (claim,) = brief["claims_to_check"]
+                    assert claim["alternative"] == challenge()["alternative"]
+                    assert claim["test"] == challenge()["test"]
+                    assert not {"outcome", "reason", "citations"} & claim.keys()
             spec = {x["name"]: x["input_schema"] for x in kwargs["tools"]}
             assert "parse_jsonl_events" in spec
             assert spec["match_sigma_rules"]["properties"]["include_event"]["enum"] == [
@@ -62,16 +109,17 @@ class Messages:
                 type="tool_use",
                 name="parse_jsonl_events",
                 id="call01",
-                input={
-                    "log_path": "second.jsonl" if model == "second" else "events.jsonl"
-                },
+                input={"log_path": INPUTS[ref]},
             )
             reason = "tool_use"
         else:
-            prefix = "A1" if model == "first" else "R1"
             result = messages[2]["content"][0]["content"]
-            assert result.startswith(prefix + "\n") and QUOTE in result
-            block = SimpleNamespace(type="text", text=self.scripts[model])
+            assert result.startswith(ref + "\n")
+            if ref == "C1":
+                assert TERMINATED in result or CONNECTED in result
+            else:
+                assert QUOTE in result
+            block = SimpleNamespace(type="text", text=self.scripts[ref])
             reason = "end_turn"
         return SimpleNamespace(
             content=[block], stop_reason=reason, model="same" if self.alias else model
@@ -82,22 +130,27 @@ class Messages:
 def case(tmp_path):
     root = tmp_path / "input"
     root.mkdir()
-    event = root / "events.jsonl"
-    event.write_text(
-        '{"action":"session-ended","message":"synthetic untrusted text"}\n'
-    )
-    (root / "second.jsonl").write_text(
-        '{"action":"session-ended","provider":"second-sensor"}\n'
-    )
+    event = {"timestamp": "2026-01-01T12:00:00Z"}
+    for name, fields in (
+        (
+            "events.jsonl",
+            {"action": "S-7 session-ended", "message": "synthetic untrusted text"},
+        ),
+        ("broker.jsonl", {"action": "S-7 terminated"}),
+        ("second.jsonl", {"action": "S-7 session-ended", "provider": "second-sensor"}),
+    ):
+        (root / name).write_text(json.dumps({**event, **fields}) + "\n")
     folder = tmp_path / "results"
     folder.mkdir(mode=0o700)
     return root, folder
 
 
-def execute(case, primary, secondary=None, *, alias=False):
+def execute(case, primary, secondary=None, *, alias=False, challenge_report=None):
     root, folder = case
-    client = SimpleNamespace(messages=Messages(primary, secondary, alias))
-    before = (root / "events.jsonl").read_bytes()
+    client = SimpleNamespace(
+        messages=Messages(primary, secondary, alias, challenge_report)
+    )
+    before = {f.name: f.read_bytes() for f in root.iterdir()}
     result = asyncio.run(
         investigation.run(
             root=root,
@@ -112,26 +165,43 @@ def execute(case, primary, secondary=None, *, alias=False):
         )
     )
     assert result == 0
-    assert (root / "events.jsonl").read_bytes() == before
+    assert {f.name: f.read_bytes() for f in root.iterdir()} == before
     return client.messages.turns, json.loads((folder / "report.json").read_text())
 
 
-def test_two_mcp_sessions_with_audit_and_usage(case):
+def test_three_mcp_sessions_with_audit_and_usage(case):
     turns, report = execute(case, response([finding()]), response([decision()]))
-    assert turns == ["first", "first", "second", "second"]
+    assert turns == DUAL_TURNS
     assert report["status"] == "reviewed"
     summary = json.loads((case[1] / "summary.json").read_text())
     policy = live._PLAYBOOK_DIR / "investigation.yaml"
-    assert summary["playbook_version"] == 3
+    assert summary["playbook_version"] == 4
     assert summary["playbook_sha256"] == hashlib.sha256(policy.read_bytes()).hexdigest()
     item = report["findings"][0]
-    for role, row in (("analyst", item), ("reviewer", item["review"])):
+    assert summary["challenge"]["outcomes"] == {"claim_survives": 1}
+    assert summary["challenge"]["evidence_checks"] == {"different_content": 1}
+    saved = json.loads((case[1] / "challenges.json").read_text())
+    assert saved == [{"id": item["id"], **item["challenge"]}]
+    assert item["challenge"]["outcome"] == "claim_survives"
+    assert item["challenge"]["alternative"] == challenge()["alternative"]
+    assert item["challenge"]["test"] == challenge()["test"]
+    for role, row, ref in (
+        ("analyst", item, "A1"),
+        ("challenge", item["challenge"], "C1"),
+        ("reviewer", item["review"], "R1"),
+    ):
         folder = case[1] / role
         audit = json.loads((folder / "audit.jsonl").read_text())
         mapping = json.loads((folder / "calls.jsonl").read_text())
         assert AuditLogger.verify(folder / "audit.jsonl")[0]
         assert (
             mapping["audit_id"] == row["citations"][0]["audit_id"] == audit["audit_id"]
+        )
+        assert mapping["call"] == row["citations"][0]["call"] == ref
+        assert audit["inputs"]["log_path"] == INPUTS[ref]
+        digest = hashlib.sha256((case[0] / INPUTS[ref]).read_bytes()).hexdigest()
+        assert (
+            mapping["source_sha256"] == row["citations"][0]["source_sha256"] == digest
         )
         assert audit["output_digest"].startswith("sha256:")
         assert "synthetic untrusted text" not in json.dumps(audit)
@@ -140,7 +210,9 @@ def test_two_mcp_sessions_with_audit_and_usage(case):
 
 def test_single_model_does_not_imply_review(case):
     turns, report = execute(case, response([finding()]))
-    assert turns == ["first", "first"]
+    assert turns == ["first"] * 4
+    assert report["unresolved"][0]["challenge"]["outcome"] == "claim_survives"
+    assert not (case[1] / "reviewer").exists()
     assert not report["findings"] and report["unresolved"][0]["status"] == "unreviewed"
 
 
@@ -151,6 +223,87 @@ def test_nothing_to_review_has_no_retry(case, rows, status):
     turns, report = execute(case, response(rows), response([]))
     assert report["status"] == status and not report["findings"]
     assert turns == ["first", "first"] and not (case[1] / "reviewer").exists()
+    assert not (case[1] / "challenge").exists()
+
+
+def test_benign_explanation_blocks_reviewer_support(case):
+    broker = case[0] / "broker.jsonl"
+    event = json.loads(broker.read_text())
+    broker.write_text(
+        json.dumps({**event, "action": "S-7 connected during log rotation"}) + "\n"
+    )
+    turns, report = execute(
+        case,
+        response([finding()]),
+        response([decision()]),
+        challenge_report=response([challenge("claim_contradicted", quote=CONNECTED)]),
+    )
+    assert turns == DUAL_TURNS
+    assert report["status"] == "needs_review"
+    assert report["findings"] == []
+    assert json.loads((case[1] / "findings.json").read_text()) == []
+    (row,) = report["unresolved"]
+    assert row["review"]["verdict"] == "support"
+    assert row["status"] == "disputed"
+    assert row["challenge"]["outcome"] == "claim_contradicted"
+    assert row["challenge"]["citations"][0]["quote"] == CONNECTED
+
+
+@pytest.mark.parametrize(
+    "refs",
+    [
+        [],
+        [{"call": "C9", "quote": TERMINATED}],
+        [{"call": "C1", "quote": CONNECTED}],
+        [{"call": "A1", "quote": QUOTE}],
+    ],
+)
+def test_missing_or_fabricated_challenge_evidence_blocks_support(case, refs):
+    turns, report = execute(
+        case,
+        response([finding()]),
+        response([decision()]),
+        challenge_report=response([{**challenge(), "citations": refs}]),
+    )
+    assert turns == DUAL_TURNS
+    assert report["status"] == "needs_review" and not report["findings"]
+    (row,) = report["unresolved"]
+    assert row["review"]["verdict"] == "support"
+    assert row["status"] == "insufficient"
+    assert row["challenge"]["outcome"] == "unresolved"
+    assert not row["challenge"]["citations"]
+
+
+def test_challenge_cannot_claim_a_check_without_calling_mcp(case, monkeypatch):
+    create = Messages.create
+
+    def skip_lookup(self, *, model, messages, **kwargs):
+        if session_ref(messages) != "C1":
+            return create(self, model=model, messages=messages, **kwargs)
+        block = SimpleNamespace(type="text", text=response([challenge()]))
+        return SimpleNamespace(content=[block], stop_reason="end_turn", model=model)
+
+    monkeypatch.setattr(Messages, "create", skip_lookup)
+    with pytest.raises(live.InvestigationAborted, match="No usable tool results"):
+        execute(case, response([finding()]), response([decision()]))
+    summary = json.loads((case[1] / "summary.json").read_text())
+    assert summary["status"] == "incomplete" and summary["stage"] == "challenge"
+    assert not (case[1] / "reviewer").exists()
+    assert not (case[1] / "findings.json").exists()
+
+
+def test_empty_challenge_report_stops_before_review(case):
+    with pytest.raises(ValueError):
+        execute(
+            case,
+            response([finding()]),
+            response([decision()]),
+            challenge_report=response([]),
+        )
+    summary = json.loads((case[1] / "summary.json").read_text())
+    assert summary["status"] == "incomplete" and summary["stage"] == "challenge"
+    assert not (case[1] / "reviewer").exists()
+    assert not (case[1] / "findings.json").exists()
 
 
 @pytest.mark.parametrize("secondary", ["REPORT: {", response([])])
@@ -262,6 +415,7 @@ def test_live_cli_uses_sdk_without_sending_data(case, monkeypatch):
         body = json.loads(request.content)
         model = body["model"]
         seen.append(model)
+        ref = session_ref(body["messages"])
         if len(body["messages"]) == 1:
             reason = "tool_use"
             content = [
@@ -269,13 +423,15 @@ def test_live_cli_uses_sdk_without_sending_data(case, monkeypatch):
                     "type": "tool_use",
                     "id": "toolu_01",
                     "name": "parse_jsonl_events",
-                    "input": {"log_path": "events.jsonl"},
+                    "input": {"log_path": INPUTS[ref]},
                 }
             ]
         else:
-            assert "session-ended" in body["messages"][-1]["content"][0]["content"]
+            result = body["messages"][-1]["content"][0]["content"]
+            assert result.startswith(ref + "\n")
+            assert (TERMINATED if ref == "C1" else QUOTE) in result
             reason = "end_turn"
-            row = finding() if model == "first" else decision("dispute")
+            row = {"A1": finding(), "C1": challenge(), "R1": decision("dispute")}[ref]
             content = [{"type": "text", "text": response([row])}]
         return httpx.Response(
             200,
@@ -315,14 +471,16 @@ def test_live_cli_uses_sdk_without_sending_data(case, monkeypatch):
         )
         == 0
     )
-    assert seen == ["first", "first", "second", "second"]
+    assert seen == DUAL_TURNS
     (run_dir,) = (folder / "EXAMPLE").iterdir()
     summary = json.loads((run_dir / "summary.json").read_text())
     assert summary["status"] == "needs_review" and summary["counts"] == {"disputed": 1}
     assert summary["analyst"]["usage"]["input_tokens"] == 50
+    assert summary["challenge"]["usage"]["input_tokens"] == 50
     assert summary["reviewer"]["usage"]["output_tokens"] == 20
     assert json.loads((run_dir / "findings.json").read_text()) == []
     assert (run_dir / "analyst" / "derived").is_dir()
+    assert (run_dir / "challenge" / "derived").is_dir()
     assert (run_dir / "reviewer" / "derived").is_dir()
 
 

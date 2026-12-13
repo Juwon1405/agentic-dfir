@@ -3,9 +3,11 @@
 For your own evidence, start with the [investigation guide](./investigations.md).
 The local check uses no model. A live investigation sends case data to
 Anthropic, including filenames, context, tool results and findings. Confirm
-that this transfer is permitted before selecting `--live`. With
-`--review-model`, a second model sees the proposed claims and can use a
-separate session to check them.
+that this transfer is permitted before selecting `--live`. The primary
+model challenges its own cited claims in a second MCP session even when
+you choose `--single-model`. With `--review-model`, a different model
+checks the claims in a third session. Read the `usage` field for each
+pass in `summary.json` to account for these calls.
 
 This page covers the underlying tool loop, the lower-level `dfir_agent` CLI
 and the sample evaluation path. Those interfaces have different output files
@@ -68,7 +70,7 @@ it not to, but because the MCP server does not expose anything else.
 ## Setup
 
 Install the [analysis packages](./QUICKSTART.md#install-the-analysis-packages).
-Check for `Agentic-DFIR 3.1.0` with `python3 analyze.py --version`. Use
+Check for `Agentic-DFIR 3.2.0` with `python3 analyze.py --version`. Use
 `python3 analyze.py --evidence DIR --preflight` for the local check. The
 [investigation guide](./investigations.md) covers review and results.
 

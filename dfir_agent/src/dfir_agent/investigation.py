@@ -152,7 +152,7 @@ def _policy() -> dict:
     policy["sha256"] = hashlib.sha256(raw).hexdigest()
     if not all(
         isinstance(policy.get(k), str) and policy[k].strip()
-        for k in ("common", "analyst", "reviewer")
+        for k in ("common", "analyst", "challenge", "reviewer")
     ):
         raise ValueError("Incomplete investigation playbook")
     return policy
@@ -170,7 +170,8 @@ async def run(
     iterations: int,
     client,
 ) -> int:
-    from .review import candidates, reconcile, run_pass
+    from .review import candidates, challenge_candidates, reconcile, run_pass
+    from .verify import seal_run
 
     summary: dict = {
         "agent_version": __version__,
@@ -216,6 +217,40 @@ async def run(
         for row in rows
         if row["citations"]
     ]
+    if checks:
+        summary["stage"] = "challenge"
+        _save(folder, "summary.json", summary)
+        challenge = await run_pass(
+            role="challenge",
+            model=model,
+            root=root,
+            output=folder / "challenge",
+            brief=json.dumps({**source, "claims_to_challenge": checks}),
+            iterations=iterations,
+            case_id=label,
+            policy=policy,
+            client=client,
+        )
+        if inventory(root) != inputs:
+            raise ValueError("Evidence metadata changed during challenge")
+        if primary.model.casefold() != challenge.model.casefold():
+            raise ValueError("The analyst model changed during self-review")
+        if primary.catalog_sha256 != challenge.catalog_sha256:
+            raise ValueError("Tool declarations changed during challenge")
+        rows = challenge_candidates(rows, challenge)
+        challenges = [
+            {"id": row["id"], **row["challenge"]} for row in rows if "challenge" in row
+        ]
+        _save(folder, "challenges.json", challenges)
+        summary["challenge"] = {
+            **challenge.summary(),
+            "outcomes": dict(Counter(item["outcome"] for item in challenges)),
+            "evidence_checks": dict(
+                Counter(item["evidence_check"] for item in challenges)
+            ),
+        }
+        for check, item in zip(checks, challenges, strict=True):
+            check.update(alternative=item["alternative"], test=item["test"])
     if reviewer and checks:
         summary["stage"] = "reviewer"
         _save(folder, "summary.json", summary)
@@ -258,7 +293,7 @@ async def run(
             "unresolved": unresolved,
             "limitations": {
                 r: summary[r]["limitations"]
-                for r in ("analyst", "reviewer")
+                for r in ("analyst", "challenge", "reviewer")
                 if r in summary
             },
         },
@@ -271,6 +306,13 @@ async def run(
         counts=dict(Counter(r["status"] for r in rows)),
     )
     _save(folder, "summary.json", summary)
+    try:
+        digest = seal_run(folder)
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, IndexError):
+        summary.update(status="incomplete", stage="verification")
+        _save(folder, "summary.json", summary)
+        raise
+    print(f"Manifest SHA-256: {digest}")
     print(f"{status}: {len(supported)} corroborated, {len(unresolved)} unresolved")
     return 0
 
@@ -316,7 +358,16 @@ def investigate(
         return 1
     try:
         import anthropic
+        from mcp.shared.exceptions import McpError
 
+        if sys.version_info < (3, 11):
+            from exceptiongroup import ExceptionGroup as RunErrorGroup
+        else:
+            from builtins import ExceptionGroup as RunErrorGroup
+    except ImportError:
+        print("Install the live investigation dependencies.", file=sys.stderr)
+        return 4
+    try:
         parent.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
         print(f"Results: {folder}", flush=True)
@@ -334,7 +385,20 @@ def investigate(
                     client=client,
                 )
             )
-    except Exception as exc:
+    except (
+        anthropic.AnthropicError,
+        McpError,
+        RunErrorGroup,
+        ImportError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        ArithmeticError,
+        asyncio.TimeoutError,
+    ) as exc:
         print(
             f"Investigation incomplete ({type(exc).__name__}). "
             "Check dependencies, provider access and the last recorded stage.",

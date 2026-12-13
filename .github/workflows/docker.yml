@@ -1,0 +1,58 @@
+name: Container
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Offline container and MCP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build with synthetic input outside the context
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/collection"
+          echo "EVIDENCE_DIR=$RUNNER_TEMP/collection" >> "$GITHUB_ENV"
+          export EVIDENCE_DIR="$RUNNER_TEMP/collection"
+          printf '%s\n' '{"EventID":4720,"action":"synthetic"}' > "$EVIDENCE_DIR/events.jsonl"
+          python3 - <<'PY'
+          import os, pathlib, struct
+          folder = pathlib.Path(os.environ["EVIDENCE_DIR"])
+          (folder / "sample.pcap").write_bytes(
+              struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+              + struct.pack("<IIII", 1, 0, 60, 60) + bytes(60)
+          )
+          PY
+          chmod 644 "$EVIDENCE_DIR/"*
+          echo 'excluded' > dfir_agent/src/dfir_agent/docker-canary.txt
+          docker compose config --quiet
+          docker compose build dfir
+      - name: Exercise the default command and actual MCP subprocess
+        run: |
+          set -o pipefail
+          docker compose run --rm -T dfir | python -c 'import json,sys; data=json.load(sys.stdin); assert data["mode"]=="preflight" and data["files"]==2'
+          docker compose run --rm -T dfir python - < scripts/container_smoke.py
+          test ! -e "$EVIDENCE_DIR/write-probe"
+      - name: Export the tested image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: |
+          set -o pipefail
+          docker image save "$(docker compose config --images)" | gzip -1 > agentic-dfir-linux-amd64.tar.gz
+          sha256sum agentic-dfir-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: offline-image
+          path: |
+            agentic-dfir-linux-amd64.tar.gz
+            SHA256SUMS
+          compression-level: 0
+          retention-days: 1

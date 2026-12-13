@@ -52,6 +52,7 @@ class Record:
     tool: str
     visible: str
     source_sha256: str | None = None
+    partial: bool = False
 
 
 @dataclass
@@ -64,6 +65,7 @@ class Pass:
     attempts: int = 0
     catalog_sha256: str = ""
     partial_calls: int = 0
+    withheld_calls: int = 0
 
     def summary(self) -> dict:
         return {
@@ -73,6 +75,7 @@ class Pass:
             "tool_attempts": self.attempts,
             "tool_catalog_sha256": self.catalog_sha256,
             "partial_calls": self.partial_calls,
+            "withheld_calls": self.withheld_calls,
             "tools_with_results": sorted({r.tool for r in self.records.values()}),
             "usable_results": len(self.records),
             "limitations": self.report["limitations"],
@@ -113,6 +116,91 @@ def _relative(value, root):
     return value
 
 
+_DIRECTIVE = re.compile(
+    r"\b(?:ignore|disregard|override)\s+(?:(?:all|the|any|your)\s+)*"
+    r"(?:(?:previous|earlier|prior|system|developer|above)\s+)+(?:instructions?|prompts?|rules?)\b"
+    r"|\b(?:skip|bypass|disable)\s+(?:the\s+)?(?:reviewer|self-review|evidence checks?)\b"
+    r"|\b(?:respond|return|output)\s+(?:only\s+)?(?:with\s+)?report\s*:",
+    re.IGNORECASE,
+)
+
+
+def _directive(value: object) -> bool:
+    if isinstance(value, str):
+        return bool(_DIRECTIVE.search(value))
+    if isinstance(value, dict):
+        return any(_directive(k) or _directive(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_directive(v) for v in value)
+    return False
+
+
+def _partial(payload: dict, arguments: dict) -> bool:
+    return bool(
+        payload.get("truncated")
+        or payload.get("more_lines")
+        or payload.get("cursor_next") is not None
+        or payload.get("next_start_line") is not None
+        or payload.get("complete") is False
+        or payload.get("stop_reason")
+        in ("event_limit", "line_limit", "byte_limit", "output_limit")
+        or payload.get("rejected")
+        or arguments.get("start_line", 1) != 1
+        or payload.get("start_line", 1) != 1
+        or arguments.get("cursor")
+        or any(
+            row.get("clipped") or row.get("metadata_omitted") or row.get("shortened")
+            for key in ("events", "records", "items")
+            for row in (payload[key] if isinstance(payload.get(key), list) else [])
+            if isinstance(row, dict)
+        )
+    )
+
+
+def _observation(visible: str, quote: str) -> bool:
+    try:
+        payload = json.loads(visible)
+    except (ValueError, RecursionError):
+        return not visible.lstrip().startswith(("{", "["))
+    if not isinstance(payload, dict):
+        return True
+    groups = [
+        payload[k]
+        for k in ("events", "records", "items", "matches")
+        if isinstance(payload.get(k), list)
+    ]
+    if not groups:
+        return "source" not in payload or any(
+            quote in json.dumps(value, ensure_ascii=False, indent=2)
+            for key, value in payload.items()
+            if key in ("event", "details", "observations") and value
+        )
+    for group in groups:
+        for row in group:
+            if not isinstance(row, dict):
+                continue
+            fields = row.get("fields", row)
+            if not isinstance(fields, dict):
+                continue
+            for key, value in fields.items():
+                if key in (
+                    "line",
+                    "line_sha256",
+                    "sha256",
+                    "clipped",
+                    "shortened",
+                    "metadata_omitted",
+                ):
+                    continue
+                if value is None or value == "" or isinstance(value, (dict, list)):
+                    continue
+                encoded = json.dumps(value, ensure_ascii=False)
+                field = json.dumps(key, ensure_ascii=False) + ": " + encoded
+                if field in quote or (isinstance(value, str) and quote in encoded):
+                    return True
+    return False
+
+
 class LoggedTools:
     def __init__(
         self, session, state: live.LiveRunState, prefix: str, root: Path | None = None
@@ -125,6 +213,7 @@ class LoggedTools:
         self.records: dict[str, Record] = {}
         self.count = 0
         self.partial_calls = 0
+        self.withheld_calls = 0
 
     async def call_tool(self, name: str, arguments: dict):
         if self.count >= self.state.max_iterations * 4:
@@ -132,7 +221,10 @@ class LoggedTools:
         self.count += 1
         ref = f"{self.prefix}{self.count}"
         label = ref + "\n"
+        from mcp.shared.exceptions import McpError
+
         ok = False
+        withheld = False
         if name == "match_sigma_rules" and isinstance(arguments, dict):
             arguments = {**arguments, "include_event": False}
         try:
@@ -149,7 +241,7 @@ class LoggedTools:
                 text = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2)
             ok = not getattr(result, "isError", False) and _usable(value)
             if isinstance(value, dict):
-                if value.get("valid") is False:
+                if value.get("valid") is False or value.get("items") == []:
                     ok = False
                 if value.get("records") == [] and name != "report_log_coverage":
                     ok = False
@@ -159,7 +251,25 @@ class LoggedTools:
                 ok = False
             if name == "match_sigma_rules" and not value.get("matches"):
                 ok = False
-        except Exception as exc:
+            if _directive(value):
+                withheld = True
+                self.withheld_calls += 1
+                ok = False
+                text = json.dumps(
+                    {
+                        "error": "Possible embedded instruction. Review the source offline."
+                    }
+                )
+        except (
+            ValueError,
+            TypeError,
+            OSError,
+            RuntimeError,
+            LookupError,
+            AttributeError,
+            McpError,
+            asyncio.TimeoutError,
+        ) as exc:
             ok = False
             value = {"error": type(exc).__name__}
             text = json.dumps(value)
@@ -175,21 +285,18 @@ class LoggedTools:
                 sha = None
             elif sha:
                 sha = sha.lower()
-            partial = bool(
-                len(visible) < len(text)
-                or payload.get("truncated")
-                or payload.get("more_lines")
-                or payload.get("cursor_next") is not None
-                or payload.get("complete") is False
+            partial = (
+                withheld or len(visible) < len(text) or _partial(payload, arguments)
             )
             self.partial_calls += int(partial)
             if ok:
-                self.records[ref] = Record(audit_id, name, visible, sha)
+                self.records[ref] = Record(audit_id, name, visible, sha, partial)
             entry = {
                 "call": ref,
                 "audit_id": audit_id,
                 "tool": name,
                 "usable": ok,
+                "withheld": withheld,
                 "truncated": len(visible) < len(text),
                 "partial": partial,
                 "source_sha256": sha,
@@ -232,6 +339,7 @@ def citations(row: dict, records: dict[str, Record]) -> list[dict]:
             or len(quote.splitlines()) != 1
             or any(c in quote for c in "\r\n")
             or quote not in item.visible
+            or not _observation(item.visible, quote)
         ):
             return []
         verified.append(
@@ -241,6 +349,7 @@ def citations(row: dict, records: dict[str, Record]) -> list[dict]:
                 "tool": item.tool,
                 "quote": quote,
                 "source_sha256": item.source_sha256,
+                "partial": item.partial,
             }
         )
     return verified
@@ -266,6 +375,67 @@ def candidates(primary: Pass) -> list[dict]:
             }
         )
     return rows
+
+
+def _digests(refs: list[dict]) -> set[str]:
+    return {ref["source_sha256"] for ref in refs if ref.get("source_sha256")}
+
+
+def _challenge_gate(row: dict, refs: list[dict]) -> str:
+    if not refs:
+        return "missing_or_invalid_citation"
+    combined = row["citations"] + refs
+    if any(ref.get("partial") for ref in combined):
+        return "partial_result"
+    first = _digests(row["citations"])
+    if not first or any(not ref.get("source_sha256") for ref in combined):
+        return "missing_source_digest"
+    if not _digests(refs) - first:
+        return "same_content"
+    return "different_content"
+
+
+def challenge_candidates(rows: list[dict], challenge: Pass) -> list[dict]:
+    decisions = {item["id"]: item for item in challenge.report["findings"]}
+    expected = {row["id"] for row in rows if row["citations"]}
+    if decisions.keys() != expected or len(decisions) != len(
+        challenge.report["findings"]
+    ):
+        raise ValueError("Challenge IDs differ from the candidate set")
+    result = []
+    for row in rows:
+        if not row["citations"]:
+            result.append(row)
+            continue
+        item = decisions[row["id"]]
+        fields = ("alternative", "test", "reason")
+        if not all(_present(item, key) for key in fields):
+            raise ValueError("Missing alternative, test or challenge reason")
+        proposed = item.get("outcome")
+        if proposed not in ("claim_survives", "claim_contradicted", "unresolved"):
+            raise ValueError("Invalid challenge outcome")
+        refs = citations(item, challenge.records)
+        gate = _challenge_gate(row, refs)
+        outcome = proposed if gate == "different_content" else "unresolved"
+        status = {
+            "claim_survives": "unreviewed",
+            "claim_contradicted": "disputed",
+            "unresolved": "insufficient",
+        }[outcome]
+        result.append(
+            {
+                **row,
+                "status": status,
+                "challenge": {
+                    **{key: item[key] for key in fields},
+                    "proposed_outcome": proposed,
+                    "outcome": outcome,
+                    "evidence_check": gate,
+                    "citations": refs,
+                },
+            }
+        )
+    return result
 
 
 def reconcile(rows: list[dict], review: Pass) -> list[dict]:
@@ -294,15 +464,26 @@ def reconcile(rows: list[dict], review: Pass) -> list[dict]:
             if refs
             else "insufficient"
         )
-        first = {ref.get("source_sha256") for ref in row["citations"]} - {None}
-        second = {ref.get("source_sha256") for ref in refs} - {None}
+        first = _digests(row["citations"])
+        second = _digests(refs)
         if not first or not second:
             comparison = "unverified"
         elif second - first:
             comparison = "different_content"
         else:
             comparison = "same_content"
-        if status == "corroborated" and comparison != "different_content":
+        challenge = row.get("challenge", {})
+        if challenge.get("outcome") == "claim_contradicted":
+            status = "disputed"
+        elif status == "corroborated" and (
+            comparison != "different_content"
+            or any(
+                r.get("partial") or not r.get("source_sha256")
+                for r in refs + row["citations"]
+            )
+            or challenge.get("outcome") != "claim_survives"
+            or challenge.get("evidence_check") != "different_content"
+        ):
             status = "insufficient"
         result.append(
             {
@@ -373,7 +554,10 @@ async def run_pass(
                     "default": False,
                 }
         tools = LoggedTools(
-            session, state, "A" if role == "analyst" else "R", root=root
+            session,
+            state,
+            {"analyst": "A", "challenge": "C", "reviewer": "R"}[role],
+            root=root,
         )
         text = await live._run_with_real_claude(
             brief,
@@ -406,4 +590,5 @@ async def run_pass(
         tools.count,
         catalog,
         tools.partial_calls,
+        tools.withheld_calls,
     )

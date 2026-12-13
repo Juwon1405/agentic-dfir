@@ -82,6 +82,9 @@ jobs:
             tests/test_eval_layout.py \
             tests/test_investigation_cli.py \
             tests/test_investigation_review.py \
+            tests/test_challenge_gates.py \
+            tests/test_run_verification.py \
+            tests/test_agent_trace.py \
             tests/test_parse_jsonl_events.py \
             tests/test_collection_analysis.py \
             tests/test_windows_artifacts.py \

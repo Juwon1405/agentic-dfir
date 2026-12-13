@@ -1,19 +1,25 @@
 # dfir-playbook
 
 For `analyze.py --evidence DIR --live`, the controller reads
-[`investigation.yaml`](./investigation.yaml). It combines the shared rules
+[`investigation.yaml`](./investigation.yaml) version 4. It combines the shared rules
 with one role at a time.
 
 | Section | Responsibility |
 |---|---|
 | `common` | Treat tool output as untrusted, check time coverage, and cite excerpts from the current session. |
 | `analyst` | Test the lead, consider alternatives, and propose findings with evidence summaries. |
+| `challenge` | In a new session, the primary model tests a benign explanation or another possible false positive for each cited claim. It records the test, evidence and outcome. |
 | `reviewer` | Examine the artifacts again and explain whether each cited claim has support, conflicts with the evidence, or lacks enough evidence. |
 
-Both roles use their own JSON Lines preview for a targeted Sigma check.
+Each role uses its own JSON Lines preview for a targeted Sigma check.
 The controller sets `include_event` to `false` for these calls. Each role
 checks the original event and looks for another artifact. A repeated rule
 match on one event adds no new source of evidence.
+
+The challenge runs in both live review modes when the analyst supplies
+valid citations. A separate reviewer sees the proposed alternative and
+test without the challenge outcome or citations. Only claims that survive
+the challenge and receive valid reviewer support can be corroborated.
 
 The [review code](../dfir_agent/src/dfir_agent/review.py) checks model
 output, call references and quotes. Keep the YAML output examples in sync
@@ -334,7 +340,7 @@ The agent will follow your sequencing while the architectural guarantees (read-o
 ```
 dfir_playbook/
 ├── README.md
-├── investigation.yaml          # Analyst and reviewer roles for prepared evidence
+├── investigation.yaml          # Analyst, challenge and reviewer roles for prepared evidence
 ├── senior-analyst-v1.yaml      # Introductory sample
 ├── senior-analyst-v2.yaml      # Methodology baseline
 └── senior-analyst-v3.yaml      # Default for sample evaluation

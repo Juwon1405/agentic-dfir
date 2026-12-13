@@ -4,7 +4,9 @@ Use a Linux analysis workstation with Python 3.10 or newer. The CLI reads
 a directory of prepared artifacts. You can use existing exports without
 installing a collector or downloading a dataset.
 
-These instructions apply to the 3.1.0 source tree. If you have an existing
+For an offline container, start with the [Docker guide](./docker.md).
+
+These instructions apply to the 3.2.0 source tree. If you have an existing
 workflow, read the [migration guide](./migration-v3.md) before running it.
 
 ## Install the analysis packages
@@ -21,7 +23,7 @@ python3 analyze.py --version
 python3 analyze.py --help
 ```
 
-Confirm that the version command prints `Agentic-DFIR 3.1.0`. Continue in
+Confirm that the version command prints `Agentic-DFIR 3.2.0`. Continue in
 this directory with the same virtual environment active. The native Python
 parsers work without optional external tools.
 The [operator guide](./operator-guide.md) covers the full installer, which
@@ -67,17 +69,17 @@ python3 analyze.py --evidence "$EVIDENCE" --case-id CASE-001 --out "$RESULTS" \
     --live --model "$PRIMARY_MODEL" --review-model "$REVIEW_MODEL"
 ```
 
-The first model examines artifacts and proposes findings. The reviewer
-receives the claims and uses its own MCP session to check the evidence.
-Inspect the records cited by each model, especially when their conclusions
-differ. Two models can both misread the same source. See
-[Investigations](./investigations.md) for output files and review decisions.
+The primary model proposes findings. It then starts a fresh MCP session
+to test whether a benign explanation could account for each cited claim.
+The second model checks the claims in a third session. Each pass can
+incur charges. See [Investigations](./investigations.md) for the checks
+that a claim must pass.
 
 | Option | When to use it |
 |---|---|
 | `--context TEXT` | Provide an initial lead that the agent can test. |
-| `--max-iterations N` | Limit the loop to 1–50 iterations per model. This does not cap the bill. |
-| `--single-model` | Replace `--review-model ID` to collect unreviewed candidates only. |
+| `--max-iterations N` | Limit the loop to 1–50 iterations per pass. This does not cap the bill. |
+| `--single-model` | Replace `--review-model ID` to keep self-review and omit the second model. No findings can be corroborated. |
 | `--out DIR` | Choose a private parent directory for results. The default is `out/custom`. |
 
 ## Read a run
@@ -85,9 +87,9 @@ differ. Two models can both misread the same source. See
 Open the directory printed after `Results:`. Check `summary.json` for a
 complete run, then read `report.json` for corroborated findings, unresolved
 claims and limitations. The `findings.json` file contains only corroborated
-claims. It can be empty when a model proposed findings but the reviewer
-disagreed, lacked evidence or did not run. Read `candidates.json` to examine
-the original proposals. An empty result does not clear a host.
+claims. Read `candidates.json` for the original proposals and, when the
+challenge ran, `challenges.json` for alternative explanations and the
+evidence used to test them. An empty result does not clear a host.
 
 ## Offline demo
 

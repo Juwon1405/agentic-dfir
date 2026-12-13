@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 REPO = Path(__file__).resolve().parent
 CASE_ROOT = REPO / "examples" / "case-studies"
 TIERS = ("self-evaluation", "external-evaluation")
@@ -275,18 +275,18 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--preflight", action="store_true",
                       help="Inspect inputs offline without writing results (default for --evidence).")
     mode.add_argument("--live", action="store_true",
-                      help="Send the brief, inventory and tool results to the API. Charges may apply.")
+                      help="Send data to the API for analysis, self-review and optional second-model review. Charges may apply.")
     review = p.add_mutually_exclusive_group()
     review.add_argument("--review-model", help="Distinct Anthropic model ID for a fresh review session.")
     review.add_argument("--single-model", action="store_true",
-                        help="Produce unreviewed candidates only.")
+                        help="Run analysis and self-review without a second model. No automatic corroboration.")
     p.add_argument("--model", default=os.environ.get("DFIR_MODEL", DEFAULT_MODEL),
                    help=f"Anthropic model id (default: {DEFAULT_MODEL}).")
     p.add_argument("--download", action="store_true",
                    help="Fetch the external dataset first if its evidence_root "
                         "is not present.")
     p.add_argument("--max-iterations", type=int, default=25,
-                   help="Maximum reasoning iterations per model (1 to 50).")
+                   help="Maximum iterations per pass (1 to 50). Self-review has its own budget.")
     p.add_argument("--context", metavar="TEXT", help="Optional lead to check against your evidence.")
     return p
 
