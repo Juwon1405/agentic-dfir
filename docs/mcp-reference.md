@@ -1,12 +1,13 @@
 # MCP tool reference
 
-The registry exposes 74 tools. Select a group to find an input schema.
+The registry exposes 120 tools. Select a group to find an input schema.
 For the investigation workflow, see [Running an investigation](./investigations.md).
 
 | Group | Registered |
 | --- | ---: |
-| [Native tools](#native-tools) | 49 |
-| [External adapters](#external-adapters) | 25 |
+| [Native tools](#native-tools) | 85 |
+| [External adapters](#external-adapters) | 29 |
+| [Packet analysis](#packet-analysis) | 6 |
 
 Pass arguments as a JSON object. Use paths relative to the evidence root for evidence files.
 Keep derived files separate. A registered external adapter may require a binary missing on your host.
@@ -19,19 +20,40 @@ Omitted bounds mean the schema lists no bound. The handler may still limit its o
 
 ## Native tools
 
-- [`analyze_downloads`](#analyze_downloads), [`analyze_event_logs`](#analyze_event_logs), [`analyze_kerberos_events`](#analyze_kerberos_events), [`analyze_unix_auth`](#analyze_unix_auth)
-- [`analyze_usb_history`](#analyze_usb_history), [`analyze_web_access_log`](#analyze_web_access_log), [`analyze_windows_logons`](#analyze_windows_logons), [`correlate_download_to_execution`](#correlate_download_to_execution)
-- [`correlate_events`](#correlate_events), [`correlate_timeline`](#correlate_timeline), [`detect_brute_force_rdp`](#detect_brute_force_rdp), [`detect_credential_access`](#detect_credential_access)
+- [`analyze_aws_cloudtrail`](#analyze_aws_cloudtrail), [`analyze_downloads`](#analyze_downloads), [`analyze_event_logs`](#analyze_event_logs), [`analyze_kerberos_events`](#analyze_kerberos_events)
+- [`analyze_macos_screen_sharing`](#analyze_macos_screen_sharing), [`analyze_unix_auth`](#analyze_unix_auth), [`analyze_usb_history`](#analyze_usb_history), [`analyze_web_access_log`](#analyze_web_access_log)
+- [`analyze_windows_logons`](#analyze_windows_logons), [`correlate_download_to_execution`](#correlate_download_to_execution), [`correlate_events`](#correlate_events), [`correlate_timeline`](#correlate_timeline)
+- [`correlate_web_requests_to_processes`](#correlate_web_requests_to_processes), [`decode_macos_unified_log`](#decode_macos_unified_log), [`detect_brute_force_rdp`](#detect_brute_force_rdp), [`detect_credential_access`](#detect_credential_access)
 - [`detect_credential_file_access`](#detect_credential_file_access), [`detect_defense_evasion`](#detect_defense_evasion), [`detect_discovery`](#detect_discovery), [`detect_dns_tunneling`](#detect_dns_tunneling)
-- [`detect_exfiltration`](#detect_exfiltration), [`detect_lateral_movement`](#detect_lateral_movement), [`detect_nodejs_install_hooks`](#detect_nodejs_install_hooks), [`detect_persistence`](#detect_persistence)
-- [`detect_privilege_escalation`](#detect_privilege_escalation), [`detect_pypi_typosquatting`](#detect_pypi_typosquatting), [`detect_python_backdoor_persistence`](#detect_python_backdoor_persistence), [`detect_ransomware_behavior`](#detect_ransomware_behavior)
-- [`detect_webshell`](#detect_webshell), [`extract_mft_timeline`](#extract_mft_timeline), [`get_amcache`](#get_amcache), [`get_process_tree`](#get_process_tree)
-- [`grep_shell_history_for_c2`](#grep_shell_history_for_c2), [`list_scheduled_tasks`](#list_scheduled_tasks), [`match_sigma_rules`](#match_sigma_rules), [`parse_auditd_log`](#parse_auditd_log)
-- [`parse_bash_history`](#parse_bash_history), [`parse_browser_history`](#parse_browser_history), [`parse_fsevents`](#parse_fsevents), [`parse_jsonl_events`](#parse_jsonl_events)
-- [`parse_knowledgec`](#parse_knowledgec), [`parse_launchd_plist`](#parse_launchd_plist), [`parse_linux_cron_jobs`](#parse_linux_cron_jobs), [`parse_linux_shell_history`](#parse_linux_shell_history)
-- [`parse_linux_text_log`](#parse_linux_text_log), [`parse_macos_quarantine`](#parse_macos_quarantine), [`parse_prefetch`](#parse_prefetch), [`parse_registry_hive`](#parse_registry_hive)
-- [`parse_shellbags`](#parse_shellbags), [`parse_shimcache`](#parse_shimcache), [`parse_systemd_journal`](#parse_systemd_journal), [`parse_unified_log`](#parse_unified_log)
-- [`scan_pth_files_for_supply_chain_iocs`](#scan_pth_files_for_supply_chain_iocs)
+- [`detect_exfiltration`](#detect_exfiltration), [`detect_extension_mismatch`](#detect_extension_mismatch), [`detect_lateral_movement`](#detect_lateral_movement), [`detect_nodejs_install_hooks`](#detect_nodejs_install_hooks)
+- [`detect_persistence`](#detect_persistence), [`detect_privilege_escalation`](#detect_privilege_escalation), [`detect_pypi_typosquatting`](#detect_pypi_typosquatting), [`detect_python_backdoor_persistence`](#detect_python_backdoor_persistence)
+- [`detect_ransomware_behavior`](#detect_ransomware_behavior), [`detect_timestomp_usn_crosscheck`](#detect_timestomp_usn_crosscheck), [`detect_webshell`](#detect_webshell), [`detect_wmi_persistence`](#detect_wmi_persistence)
+- [`extract_mft_timeline`](#extract_mft_timeline), [`extract_webroot_mft_timeline`](#extract_webroot_mft_timeline), [`find_evidence_files`](#find_evidence_files), [`get_amcache`](#get_amcache)
+- [`get_process_tree`](#get_process_tree), [`get_windows_system_info`](#get_windows_system_info), [`grep_shell_history_for_c2`](#grep_shell_history_for_c2), [`inspect_macos_unified_log`](#inspect_macos_unified_log)
+- [`list_evidence_tree`](#list_evidence_tree), [`list_installed_software`](#list_installed_software), [`list_process_environment`](#list_process_environment), [`list_scheduled_tasks`](#list_scheduled_tasks)
+- [`list_windows_services`](#list_windows_services), [`match_sigma_rules`](#match_sigma_rules), [`parse_auditd_log`](#parse_auditd_log), [`parse_bash_history`](#parse_bash_history)
+- [`parse_browser_history`](#parse_browser_history), [`parse_email_archive`](#parse_email_archive), [`parse_evtx`](#parse_evtx), [`parse_fsevents`](#parse_fsevents)
+- [`parse_jsonl_events`](#parse_jsonl_events), [`parse_jumplists`](#parse_jumplists), [`parse_knowledgec`](#parse_knowledgec), [`parse_launchd_plist`](#parse_launchd_plist)
+- [`parse_linux_cron_jobs`](#parse_linux_cron_jobs), [`parse_linux_shell_history`](#parse_linux_shell_history), [`parse_linux_text_log`](#parse_linux_text_log), [`parse_lnk_files`](#parse_lnk_files)
+- [`parse_macos_quarantine`](#parse_macos_quarantine), [`parse_powershell_history`](#parse_powershell_history), [`parse_prefetch`](#parse_prefetch), [`parse_recycle_bin`](#parse_recycle_bin)
+- [`parse_registry_hive`](#parse_registry_hive), [`parse_sam_accounts`](#parse_sam_accounts), [`parse_shellbags`](#parse_shellbags), [`parse_shimcache`](#parse_shimcache)
+- [`parse_srum`](#parse_srum), [`parse_systemd_journal`](#parse_systemd_journal), [`parse_systemd_units`](#parse_systemd_units), [`parse_unified_log`](#parse_unified_log)
+- [`parse_userassist`](#parse_userassist), [`parse_usn_journal`](#parse_usn_journal), [`parse_vss`](#parse_vss), [`query_macos_unified_log`](#query_macos_unified_log)
+- [`query_tanium_recorder`](#query_tanium_recorder), [`read_evidence_text`](#read_evidence_text), [`report_log_coverage`](#report_log_coverage), [`scan_pth_files_for_supply_chain_iocs`](#scan_pth_files_for_supply_chain_iocs)
+- [`scan_site_packages_autorun_modules`](#scan_site_packages_autorun_modules), [`search_evidence_content`](#search_evidence_content), [`search_macos_process_memory`](#search_macos_process_memory), [`validate_sigma_rule`](#validate_sigma_rule)
+- [`verify_macos_process_memory`](#verify_macos_process_memory)
+
+### `analyze_aws_cloudtrail`
+
+Summarize AWS CloudTrail API events and explicit error codes from an uncompressed Records export.
+
+Handler [`dfir_mcp._platforms.analyze_aws_cloudtrail`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `errors_only` | boolean | Optional | `false` | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `analyze_downloads`
 
@@ -65,6 +87,17 @@ Handler [`dfir_mcp.analyze_kerberos_events`](../dfir_mcp/src/dfir_mcp/__init__.p
 | Argument | JSON type | Presence | Default | Limits and notes |
 | --- | --- | --- | --- | --- |
 | `security_events_json` | string | Required | — | — |
+
+### `analyze_macos_screen_sharing`
+
+Identify screen sharing process or subsystem events in a structured macOS log export and label message clues.
+
+Handler [`dfir_mcp._platforms.analyze_macos_screen_sharing`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `analyze_unix_auth`
 
@@ -158,6 +191,30 @@ Handler [`dfir_mcp.correlate_timeline`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `rules` | array of string | Optional | Omit | — |
 | `window_seconds` | integer | Optional | `300` | — |
 
+### `correlate_web_requests_to_processes`
+
+Find process starts close to web requests by timestamp.
+
+Handler [`dfir_mcp._timeline.correlate_web_requests_to_processes`](../dfir_mcp/src/dfir_mcp/_timeline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `request_path` | string | Required | — | Path under the evidence root. |
+| `process_path` | string | Required | — | Path under the evidence root. |
+| `window_seconds` | integer | Optional | `5` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `decode_macos_unified_log`
+
+Decode structured macOS log show exports into normalized timestamps, process metadata and message hashes.
+
+Handler [`dfir_mcp._platforms.decode_macos_unified_log`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `detect_brute_force_rdp`
 
 RDP-specific brute force detection.
@@ -246,6 +303,16 @@ Handler [`dfir_mcp.detect_exfiltration`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `browser_history` | array of object | Optional | Omit | items[] from parse_browser_history |
 | `min_archive_bytes` | integer | Optional | `1048576` | — |
 
+### `detect_extension_mismatch`
+
+Compare one file signature with common filename extensions and report a heuristic mismatch.
+
+Handler [`dfir_mcp._collections.detect_extension_mismatch`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+
 ### `detect_lateral_movement`
 
 Detect lateral movement patterns by joining Security logon events (type 3 network, 4648 explicit-creds) with process creation events containing remote-admin tooling (PsExec, WMIExec, WinRM, PowerShell remoting, SC/SCHTASKS on \\host).
@@ -324,6 +391,19 @@ Handler [`dfir_mcp.detect_ransomware_behavior`](../dfir_mcp/src/dfir_mcp/__init_
 | `fsevents_or_mft` | array of object | Optional | Omit | — |
 | `mass_kill_window_seconds` | integer | Optional | `120` | — |
 
+### `detect_timestomp_usn_crosscheck`
+
+Flag MFT creation times earlier than the first USN FILE_CREATE for the same NTFS entry and sequence on one volume.
+
+Handler [`dfir_mcp._windows.detect_timestomp_usn_crosscheck`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `mft_path` | string | Required | — | Path under the evidence root. |
+| `usn_path` | string | Required | — | Path under the evidence root. |
+| `tolerance_seconds` | integer | Optional | `5` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `detect_webshell`
 
 Scan a web document root for likely webshells: suspicious file extensions in user-writable dirs, files containing eval(base64_decode(\$_POST)) / system(\$_GET) / JSP Runtime.exec, recent modifications compared to the rest of the tree, and known shell names (c99, r57, WSO, china chopper).
@@ -336,9 +416,20 @@ Handler [`dfir_mcp.detect_webshell`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `max_file_size` | integer | Optional | `524288` | skip files larger than this (bytes) |
 | `max_files_scanned` | integer | Optional | `5000` | — |
 
+### `detect_wmi_persistence`
+
+Identify permanent subscription bindings in a WMI __FilterToConsumerBinding export.
+
+Handler [`dfir_mcp._windows.detect_wmi_persistence`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `extract_mft_timeline`
 
-MFT timeline entries within [start, end].
+List creation events from raw NTFS \$MFT records or an MFTECmd CSV within an inclusive ISO 8601 time window.
 
 Handler [`dfir_mcp.extract_mft_timeline`](../dfir_mcp/src/dfir_mcp/__init__.py)
 
@@ -348,7 +439,35 @@ Handler [`dfir_mcp.extract_mft_timeline`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `start` | string | Required | — | — |
 | `end` | string | Required | — | — |
 | `cursor` | integer | Optional | `0` | Minimum `0` |
-| `limit` | integer | Optional | `500` | Minimum `1` |
+| `limit` | integer | Optional | `500` | Minimum `1`<br>Maximum `500` |
+| `path_contains` | string | Optional | `""` | — |
+
+### `extract_webroot_mft_timeline`
+
+List NTFS creation events under a specified web root during an inclusive ISO 8601 time window.
+
+Handler [`dfir_mcp._timeline.extract_webroot_mft_timeline`](../dfir_mcp/src/dfir_mcp/_timeline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `webroot` | string | Required | — | — |
+| `start` | string | Required | — | — |
+| `end` | string | Required | — | — |
+| `cursor` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `find_evidence_files`
+
+Find files by a literal case-insensitive substring in their relative paths.
+
+Handler [`dfir_mcp._collections.find_evidence_files`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `contains` | string | Required | — | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `get_amcache`
 
@@ -373,6 +492,17 @@ Handler [`dfir_mcp.get_process_tree`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `process_csv` | string | Required | — | — |
 | `root_pid` | integer | Optional | Omit | — |
 
+### `get_windows_system_info`
+
+Read Windows version metadata from a SOFTWARE hive or a Win32_OperatingSystem or Get-ComputerInfo export.
+
+Handler [`dfir_mcp._windows.get_windows_system_info`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `grep_shell_history_for_c2`
 
 Search shell history files (zsh_history, bash_history, python_history) for known C2 domains and patterns associated with supply-chain attacks.
@@ -385,6 +515,50 @@ Handler [`dfir_mcp._v05_supply_chain.grep_shell_history_for_c2`](../dfir_mcp/src
 | `extra_patterns` | array of string | Optional | Omit | Additional regex patterns to match. |
 | `limit` | integer | Optional | `200` | Minimum `1`<br>Maximum `5000` |
 
+### `inspect_macos_unified_log`
+
+Summarize exported macOS Unified Log events by process, with UTC coverage and counts.
+
+Handler [`dfir_mcp._platforms.inspect_macos_unified_log`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `list_evidence_tree`
+
+List regular files and directories below a collection path, skipping symbolic links.
+
+Handler [`dfir_mcp._collections.list_evidence_tree`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `list_installed_software`
+
+List names, versions and publishers from offline package, Windows software or macOS SPApplicationsDataType exports.
+
+Handler [`dfir_mcp._platforms.list_installed_software`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `list_process_environment`
+
+Read process environment variable names from an offline NUL-delimited or line-based KEY=value export.
+
+Handler [`dfir_mcp._platforms.list_process_environment`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `list_scheduled_tasks`
 
 Enumerate all scheduled tasks from the evidence tree.
@@ -392,6 +566,17 @@ Enumerate all scheduled tasks from the evidence tree.
 Handler [`dfir_mcp.list_scheduled_tasks`](../dfir_mcp/src/dfir_mcp/__init__.py)
 
 No arguments. Pass `{}`.
+
+### `list_windows_services`
+
+List services and drivers from the active SYSTEM control set or rows in a Win32_Service export.
+
+Handler [`dfir_mcp._windows.list_windows_services`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `match_sigma_rules`
 
@@ -450,6 +635,28 @@ Handler [`dfir_mcp.parse_browser_history`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `time_window_end` | string | Optional | Omit | — |
 | `limit` | integer | Optional | `500` | Minimum `1`<br>Maximum `5000` |
 
+### `parse_email_archive`
+
+Read message headers from EML or mbox.
+
+Handler [`dfir_mcp._collections.parse_email_archive`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `parse_evtx`
+
+Read EVTX binary record headers without BinXML or event metadata from a flat EvtxECmd export.
+
+Handler [`dfir_mcp._windows.parse_evtx`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `parse_fsevents`
 
 Parse macOS FSEvents filesystem change journal (from /.fseventsd/).
@@ -474,6 +681,17 @@ Handler [`dfir_mcp._jsonl.parse_jsonl_events`](../dfir_mcp/src/dfir_mcp/_jsonl.p
 | `log_path` | string | Required | — | Path under the evidence root |
 | `start_line` | integer | Optional | `1` | Minimum `1`<br>Maximum `4096` |
 | `limit` | integer | Optional | `10` | Minimum `1`<br>Maximum `25` |
+
+### `parse_jumplists`
+
+Extract Jump List destinations, application IDs and entry metadata from a JLECmd table.
+
+Handler [`dfir_mcp._windows.parse_jumplists`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `parse_knowledgec`
 
@@ -531,6 +749,17 @@ Handler [`dfir_mcp.parse_linux_text_log`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `log_path` | string | Required | — | — |
 | `max_records` | integer | Optional | `5000` | Maximum `100000` |
 
+### `parse_lnk_files`
+
+Read a binary Shell Link or LECmd table.
+
+Handler [`dfir_mcp._windows.parse_lnk_files`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `parse_macos_quarantine`
 
 Parse macOS LSQuarantineEvent SQLite database (~/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2).
@@ -546,6 +775,17 @@ Handler [`dfir_mcp._v06_macos_linux.parse_macos_quarantine`](../dfir_mcp/src/dfi
 | `cursor` | integer | Optional | `0` | Minimum `0`<br>Pagination cursor |
 | `limit` | integer | Optional | `200` | Minimum `1`<br>Max rows to return |
 
+### `parse_powershell_history`
+
+Index PSReadLine history by line span, cmdlet and normalized SHA-256.
+
+Handler [`dfir_mcp._windows.parse_powershell_history`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `parse_prefetch`
 
 Parse Prefetch .pf file (native header + PECmd sidecar JSON).
@@ -555,6 +795,17 @@ Handler [`dfir_mcp.parse_prefetch`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | Argument | JSON type | Presence | Default | Limits and notes |
 | --- | --- | --- | --- | --- |
 | `prefetch_path` | string | Required | — | — |
+
+### `parse_recycle_bin`
+
+Parse a Windows Recycle Bin \$I v1 or v2 file for the original path, size and deletion time.
+
+Handler [`dfir_mcp._windows.parse_recycle_bin`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `parse_registry_hive`
 
@@ -568,6 +819,17 @@ Handler [`dfir_mcp.parse_registry_hive`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `key` | string | Required | — | Registry key path. Both forward and backslash separators accepted. Leading backslash optional. Example: 'Microsoft\\Windows NT\\CurrentVersion' or 'Microsoft/Windows NT/CurrentVersion'. |
 | `value_name` | string | Optional | Omit | Optional — specific value name to extract. If omitted, all values under the key are returned. |
 | `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `1000`<br>Max values returned when value_name is omitted. |
+
+### `parse_sam_accounts`
+
+Read local account names and RIDs from SAM Names keys or a local-account metadata export.
+
+Handler [`dfir_mcp._windows.parse_sam_accounts`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `parse_shellbags`
 
@@ -592,6 +854,17 @@ Handler [`dfir_mcp.parse_shimcache`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `cursor` | integer | Optional | `0` | Minimum `0` |
 | `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `1000` |
 
+### `parse_srum`
+
+Read network usage counters by application and time from a SrumECmd network usage export.
+
+Handler [`dfir_mcp._windows.parse_srum`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `parse_systemd_journal`
 
 Parse systemd journal export (output of: journalctl -o json).
@@ -608,6 +881,17 @@ Handler [`dfir_mcp._v04_expansion.parse_systemd_journal`](../dfir_mcp/src/dfir_m
 | `time_window_end` | string | Optional | Omit | — |
 | `limit` | integer | Optional | `500` | Minimum `1`<br>Maximum `5000` |
 
+### `parse_systemd_units`
+
+Parse one offline systemd unit or drop-in.
+
+Handler [`dfir_mcp._platforms.parse_systemd_units`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `parse_unified_log`
 
 Parse macOS UnifiedLog JSON export (produced by `log show --style ndjson`).
@@ -622,6 +906,91 @@ Handler [`dfir_mcp.parse_unified_log`](../dfir_mcp/src/dfir_mcp/__init__.py)
 | `process_filter` | string | Optional | Omit | — |
 | `limit` | integer | Optional | `500` | Minimum `1`<br>Maximum `5000` |
 
+### `parse_userassist`
+
+Decode UserAssist ROT13 names and 16- or 72-byte counters in NTUSER.DAT or Name/DataHex exports.
+
+Handler [`dfir_mcp._windows.parse_userassist`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `parse_usn_journal`
+
+Parse aligned USN V2/V3 journal records or a flat MFTECmd journal export.
+
+Handler [`dfir_mcp._windows.parse_usn_journal`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `parse_vss`
+
+Extract shadow copy identifiers, source volumes and timestamps from a Win32_ShadowCopy export.
+
+Handler [`dfir_mcp._windows.parse_vss`](../dfir_mcp/src/dfir_mcp/_windows.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `query_macos_unified_log`
+
+Filter exported macOS Unified Log events by process, subsystem and literal message substring.
+
+Handler [`dfir_mcp._platforms.query_macos_unified_log`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `process` | string | Optional | `""` | — |
+| `subsystem` | string | Optional | `""` | — |
+| `contains` | string | Optional | `""` | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `query_tanium_recorder`
+
+Query a normalized, offline Tanium Recorder export by event type, host or process basename.
+
+Handler [`dfir_mcp._platforms.query_tanium_recorder`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `event_type` | string | Optional | `""` | — |
+| `host` | string | Optional | `""` | — |
+| `process` | string | Optional | `""` | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `read_evidence_text`
+
+Preview numbered UTF-8 text lines from a single file, starting at the one-based line number.
+
+Handler [`dfir_mcp._collections.read_evidence_text`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `start_line` | integer | Optional | `1` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `report_log_coverage`
+
+Measure timestamp coverage and gaps in a structured event export or W3C log with a fields header.
+
+Handler [`dfir_mcp._timeline.report_log_coverage`](../dfir_mcp/src/dfir_mcp/_timeline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `gap_seconds` | integer | Optional | `3600` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ### `scan_pth_files_for_supply_chain_iocs`
 
 Scan a Python site-packages directory tree for .pth files and flag any with known-malicious basenames or suspicious content patterns.
@@ -634,11 +1003,70 @@ Handler [`dfir_mcp._v05_supply_chain.scan_pth_files_for_supply_chain_iocs`](../d
 | `max_depth` | integer | Optional | `8` | Maximum `16` |
 | `limit` | integer | Optional | `500` | Minimum `1`<br>Maximum `5000` |
 
+### `scan_site_packages_autorun_modules`
+
+Scan a captured site-packages directory or one .pth, .start, sitecustomize.py or usercustomize.py file without importing code.
+
+Handler [`dfir_mcp._platforms.scan_site_packages_autorun_modules`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `search_evidence_content`
+
+Locate literal text in small UTF-8 files.
+
+Handler [`dfir_mcp._collections.search_evidence_content`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `contains` | string | Required | — | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `search_macos_process_memory`
+
+Locate a known non-sensitive UTF-8 marker in a prepared macOS process memory slice.
+
+Handler [`dfir_mcp._platforms.search_macos_process_memory`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `marker` | string | Required | — | — |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `validate_sigma_rule`
+
+Check a local Sigma YAML rule against the detection subset supported by match_sigma_rules without executing it.
+
+Handler [`dfir_mcp._collections.validate_sigma_rule`](../dfir_mcp/src/dfir_mcp/_collections.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+
+### `verify_macos_process_memory`
+
+Verify a prepared macOS process memory slice or byte range against an expected SHA-256.
+
+Handler [`dfir_mcp._platforms.verify_macos_process_memory`](../dfir_mcp/src/dfir_mcp/_platforms.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `expected_sha256` | string | Required | — | — |
+| `cursor` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+| `length` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+
 ## External adapters
 
 - [`sift_amcacheparser_parse`](#sift_amcacheparser_parse), [`sift_evtxecmd_filter_eids`](#sift_evtxecmd_filter_eids), [`sift_evtxecmd_parse`](#sift_evtxecmd_parse), [`sift_mftecmd_parse`](#sift_mftecmd_parse)
 - [`sift_mftecmd_timestomp`](#sift_mftecmd_timestomp), [`sift_pecmd_parse`](#sift_pecmd_parse), [`sift_pecmd_run_history`](#sift_pecmd_run_history), [`sift_plaso_log2timeline`](#sift_plaso_log2timeline)
-- [`sift_plaso_psort`](#sift_plaso_psort), [`sift_recmd_query_key`](#sift_recmd_query_key), [`sift_recmd_run_batch`](#sift_recmd_run_batch), [`sift_vol3_linux_bash`](#sift_vol3_linux_bash)
+- [`sift_plaso_psort`](#sift_plaso_psort), [`sift_recmd_query_key`](#sift_recmd_query_key), [`sift_recmd_run_batch`](#sift_recmd_run_batch), [`sift_tsk_fls_list`](#sift_tsk_fls_list)
+- [`sift_tsk_fs_stat`](#sift_tsk_fs_stat), [`sift_tsk_icat_extract`](#sift_tsk_icat_extract), [`sift_tsk_partition_table`](#sift_tsk_partition_table), [`sift_vol3_linux_bash`](#sift_vol3_linux_bash)
 - [`sift_vol3_linux_pslist`](#sift_vol3_linux_pslist), [`sift_vol3_mac_bash`](#sift_vol3_mac_bash), [`sift_vol3_windows_cmdline`](#sift_vol3_windows_cmdline), [`sift_vol3_windows_dlllist`](#sift_vol3_windows_dlllist)
 - [`sift_vol3_windows_malfind`](#sift_vol3_windows_malfind), [`sift_vol3_windows_netscan`](#sift_vol3_windows_netscan), [`sift_vol3_windows_pslist`](#sift_vol3_windows_pslist), [`sift_vol3_windows_psscan`](#sift_vol3_windows_psscan)
 - [`sift_vol3_windows_pstree`](#sift_vol3_windows_pstree), [`sift_vol3_windows_runkey`](#sift_vol3_windows_runkey), [`sift_vol3_windows_svcscan`](#sift_vol3_windows_svcscan), [`sift_yara_scan_dir`](#sift_yara_scan_dir)
@@ -772,6 +1200,53 @@ Handler [`dfir_mcp.sift_adapters.recmd.sift_recmd_run_batch`](../dfir_mcp/src/df
 | `hive_path` | string | Required | — | Path to registry hive (NTUSER.DAT, SYSTEM, SOFTWARE, etc.) |
 | `batch_name` | string | Optional | `"ASEPs"` | One of: ASEPs (default), kroll, USB, All |
 | `limit` | integer | Optional | `5000` | Minimum `1` |
+
+### `sift_tsk_fls_list`
+
+List root directory entries in a raw image at an offset in 512-byte sectors with fls.
+
+Handler [`dfir_mcp._offline.sift_tsk_fls_list`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `offset` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `sift_tsk_fs_stat`
+
+Read filesystem statistics in a raw image at an offset in 512-byte sectors with fsstat.
+
+Handler [`dfir_mcp._offline.sift_tsk_fs_stat`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `offset` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `sift_tsk_icat_extract`
+
+Hash a raw image inode with icat and preview up to 4096 bytes in base64.
+
+Handler [`dfir_mcp._offline.sift_tsk_icat_extract`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `inode` | integer | Required | — | Minimum `0`<br>Maximum `9007199254740991` |
+| `offset` | integer | Optional | `0` | Minimum `0`<br>Maximum `9007199254740991` |
+
+### `sift_tsk_partition_table`
+
+Read the partition table of a single raw image with mmls using 512-byte sectors.
+
+Handler [`dfir_mcp._offline.sift_tsk_partition_table`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
 
 ### `sift_vol3_linux_bash`
 
@@ -920,6 +1395,76 @@ Handler [`dfir_mcp.sift_adapters.yara.sift_yara_scan_file`](../dfir_mcp/src/dfir
 | `target_path` | string | Required | — | Path to the file to scan |
 | `fast_mode` | boolean | Optional | `true` | Stop matching once first match found (-f) |
 
+## Packet analysis
+
+- [`pcap_capture_info`](#pcap_capture_info), [`pcap_conversations`](#pcap_conversations), [`pcap_dns_queries`](#pcap_dns_queries), [`pcap_http_requests`](#pcap_http_requests)
+- [`pcap_protocol_hierarchy`](#pcap_protocol_hierarchy), [`pcap_tls_handshakes`](#pcap_tls_handshakes)
+
+### `pcap_capture_info`
+
+Read capture type, encapsulation, size, packet count and time range with capinfos.
+
+Handler [`dfir_mcp._offline.pcap_capture_info`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+
+### `pcap_conversations`
+
+Show TCP and UDP conversation statistics as TShark report lines from a saved capture.
+
+Handler [`dfir_mcp._offline.pcap_conversations`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `pcap_dns_queries`
+
+Read DNS request frames with the first query name and type from a saved capture.
+
+Handler [`dfir_mcp._offline.pcap_dns_queries`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `pcap_http_requests`
+
+Read the first HTTP method, host and URI per decoded request frame from a saved capture.
+
+Handler [`dfir_mcp._offline.pcap_http_requests`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `pcap_protocol_hierarchy`
+
+Show protocol hierarchy statistics as TShark report lines from a saved capture.
+
+Handler [`dfir_mcp._offline.pcap_protocol_hierarchy`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
+### `pcap_tls_handshakes`
+
+Read the first TLS handshake type, legacy version and server name per decoded frame.
+
+Handler [`dfir_mcp._offline.pcap_tls_handshakes`](../dfir_mcp/src/dfir_mcp/_offline.py)
+
+| Argument | JSON type | Presence | Default | Limits and notes |
+| --- | --- | --- | --- | --- |
+| `path` | string | Required | — | Path under the evidence root. |
+| `limit` | integer | Optional | `100` | Minimum `1`<br>Maximum `500` |
+
 ## Regenerating this reference
 
 Edit the tool declarations and run these commands from the repository root.
@@ -930,4 +1475,4 @@ python3 scripts/generate_mcp_reference.py
 python3 scripts/generate_mcp_reference.py --check
 ```
 
-Registry SHA-256 `9a503c1ac7f38780d8e778a780964f064c06409762b741dcf47fb66a85df8df7`
+Registry SHA-256 `6ccaf07ac34c067da9df1c92de2b8cbd9a745c4a2e1c1a4d8537103f797b7ada`

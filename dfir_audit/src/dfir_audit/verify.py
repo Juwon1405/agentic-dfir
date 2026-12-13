@@ -1,4 +1,3 @@
-"""CLI entry point: python -m dfir_audit.verify path/to/audit.jsonl"""
 import sys
 from . import AuditLogger
 

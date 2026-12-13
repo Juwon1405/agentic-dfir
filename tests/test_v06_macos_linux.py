@@ -1,10 +1,3 @@
-"""
-Tests for v0.6.1 macOS quarantine + Linux cron + DNS tunneling MCP functions.
-
-All tests use temp filesystems / synthesized log fixtures. No network, no real
-exploit payloads, no privileged file access. EVIDENCE_ROOT is rebound to a
-per-test tmp_path via autouse fixture, matching the pattern in test_v05_*.
-"""
 import os
 import sqlite3
 import sys
@@ -15,8 +8,8 @@ import pytest
 SRC = Path(__file__).resolve().parents[1] / "dfir_mcp" / "src"
 sys.path.insert(0, str(SRC))
 
-import dfir_mcp  # noqa: E402
-from dfir_mcp import call_tool, list_tools  # noqa: E402
+import dfir_mcp
+from dfir_mcp import call_tool, list_tools
 
 
 @pytest.fixture(autouse=True)
@@ -25,9 +18,6 @@ def _bind_evidence_root_to_tmp(tmp_path, monkeypatch):
     yield
 
 
-# =============================================================================
-# Surface registration
-# =============================================================================
 
 def test_v06_functions_are_registered():
     names = {t["name"] for t in list_tools()}
@@ -40,12 +30,8 @@ def test_v06_functions_are_registered():
     assert not missing, f"v0.6.1 functions missing from surface: {missing}"
 
 
-# =============================================================================
-# parse_macos_quarantine
-# =============================================================================
 
 def _build_quarantine_db(path: Path, rows: list[dict]):
-    """Create a minimal LSQuarantineEvent SQLite DB for fixture purposes."""
     conn = sqlite3.connect(path)
     conn.execute("""
         CREATE TABLE LSQuarantineEvent (
@@ -75,7 +61,7 @@ def test_parse_macos_quarantine_browser_download_no_flags(tmp_path):
     db = tmp_path / "QuarantineV2.sqlite"
     _build_quarantine_db(db, [{
         "id": "uuid-1",
-        "ts": 770_000_000.0,  # 2025-05-04 ish
+        "ts": 770_000_000.0,
         "bundle": "com.apple.Safari",
         "agent_name": "Safari",
         "data_url": "https://example.com/document.pdf",
@@ -120,7 +106,7 @@ def test_parse_macos_quarantine_flags_raw_ip_origin(tmp_path):
     out = call_tool("parse_macos_quarantine", {"quarantine_db_path": str(db)})
     flags = out["events"][0]["flags"]
     assert "raw_ip_origin" in flags
-    assert "archive_download" in flags  # .dmg
+    assert "archive_download" in flags
 
 
 def test_parse_macos_quarantine_flagged_only_filter(tmp_path):
@@ -151,12 +137,8 @@ def test_parse_macos_quarantine_missing_file_returns_error(tmp_path):
     assert "error" in out
 
 
-# =============================================================================
-# parse_linux_cron_jobs
-# =============================================================================
 
 def test_parse_linux_cron_clean_crontab(tmp_path):
-    # build a fake evidence root with /etc/crontab
     etc = tmp_path / "etc"
     etc.mkdir()
     (etc / "crontab").write_text(
@@ -220,9 +202,6 @@ def test_parse_linux_cron_empty_evidence_root_returns_nothing(tmp_path):
     assert out["flagged_count"] == 0
 
 
-# =============================================================================
-# detect_dns_tunneling
-# =============================================================================
 
 def test_detect_dns_tunneling_clean_log(tmp_path):
     log = tmp_path / "query.log"
@@ -237,8 +216,6 @@ def test_detect_dns_tunneling_clean_log(tmp_path):
 
 def test_detect_dns_tunneling_flags_high_entropy_subdomain(tmp_path):
     log = tmp_path / "query.log"
-    # high-entropy base64-style label (mixed case + digits, no patterns)
-    # entropy ~5.5+, well above default threshold 3.8
     high_ent_label = "aB3xQ7zK9mP2wR5sT8vL1jH4nE6dY0gF"
     log.write_text(
         f"14-May-2026 10:23:45.123 client 10.0.0.1#54321 ({high_ent_label}.evil.com): "
@@ -253,7 +230,7 @@ def test_detect_dns_tunneling_flags_high_entropy_subdomain(tmp_path):
 
 def test_detect_dns_tunneling_flags_long_label(tmp_path):
     log = tmp_path / "query.log"
-    long_label = "a" * 55  # > 50 char threshold but low entropy
+    long_label = "a" * 55
     log.write_text(
         f"14-May-2026 10:23:45.123 client 10.0.0.1#54321 ({long_label}.example.com): "
         f"query: {long_label}.example.com IN A +E(0)K (10.0.0.2)\n"
@@ -266,7 +243,6 @@ def test_detect_dns_tunneling_flags_long_label(tmp_path):
 
 def test_detect_dns_tunneling_high_volume_detection(tmp_path):
     log = tmp_path / "query.log"
-    # 60 queries to the same parent — above volume_threshold default 50
     lines = []
     for i in range(60):
         lines.append(

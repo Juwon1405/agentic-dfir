@@ -1,9 +1,6 @@
 # MCP function catalog
 
-Use the [MCP tool reference](./mcp-reference.md) to check argument names,
-types, defaults and limits. This catalog describes the evidence behind the
-49 native tools. The [25 external adapters](./sift-adapter-layer.md) call
-separately installed programs. Both groups share the same registry and validation.
+Version 3.1.0 registers 120 MCP tools. This catalog covers the evidence used by the 85 native tools. The [35 external adapters](./sift-adapter-layer.md) require separate executables. Use the [MCP tool reference](./mcp-reference.md) for argument names, types, defaults and limits.
 
 List the tools available in a checkout with the following command.
 
@@ -18,19 +15,81 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 | Platform | Functions | Section |
 |---|:---:|---|
-| Windows (13) + Windows AD (1) | 14 | [Windows](#windows), [Windows AD](#windows-ad) |
-| macOS | 5 | [macOS](#macos) |
+| Windows (28) + Windows AD (1) | 29 | [Windows](#windows), [Windows AD](#windows-ad) |
+| macOS | 11 | [macOS](#macos) |
 | Cross-platform (network) | 1 | [Cross-platform (network)](#cross-platform-network) |
-| Linux | 6 | [Linux](#linux) |
+| Linux | 7 | [Linux](#linux) |
 | Linux + macOS | 2 | [Linux + macOS shared](#linux--macos-shared) |
-| Cross-platform | 21 | [Cross-platform](#cross-platform) |
-| **Native total** | **49** | |
-| External adapters | 25 | [External tool adapters](./sift-adapter-layer.md#whats-exposed-25-adapters) |
-| **Grand total MCP surface** | **74** | |
+| Cross-platform | 35 | [Cross-platform](#cross-platform) |
+| **Native total** | **85** | |
+| External adapters | 35 | [External tool adapters](./sift-adapter-layer.md#whats-exposed-35-adapters) |
+| **Grand total MCP surface** | **120** | |
 
 ---
 
 ## Windows
+
+See [Windows artifacts](./windows-artifacts.md) for input formats and limits.
+
+### `parse_evtx`
+
+Inspect binary EVTX record headers or a flat event export. Only the export supplies event IDs and providers.
+
+### `parse_jumplists`
+
+Read application IDs and destinations from a JLECmd export.
+
+### `parse_lnk_files`
+
+Read a binary Shell Link or LECmd table without following its target.
+
+### `parse_powershell_history`
+
+Index PSReadLine entries by line span, leading cmdlet and digest.
+
+### `parse_recycle_bin`
+
+Read the original name, size and deletion time from a v1 or v2 `$I` file.
+
+### `parse_sam_accounts`
+
+Read names and RIDs from SAM Names keys or a local account metadata table.
+
+### `parse_srum`
+
+Sum sent and received bytes across a SrumECmd network usage table.
+
+### `parse_userassist`
+
+Decode UserAssist counters in NTUSER.DAT or an export of encoded names and values.
+
+### `parse_usn_journal`
+
+Read aligned V2 and V3 journal records or an MFTECmd journal table.
+
+### `detect_timestomp_usn_crosscheck`
+
+Compare MFT creation times to USN creation records for the same entry and sequence on one volume.
+
+### `parse_vss`
+
+List shadow copies from a Win32_ShadowCopy export.
+
+### `detect_wmi_persistence`
+
+Review permanent filter and consumer bindings from a WMI export.
+
+### `get_windows_system_info`
+
+Read version information from SOFTWARE or a system inventory table.
+
+### `list_windows_services`
+
+List services and drivers from the active SYSTEM control set or inspect a service export.
+
+### `extract_webroot_mft_timeline`
+
+Filter MFT creation events by web root and time range. See [Collection analysis](./collection-analysis.md).
 
 ### `get_amcache`
 **Artifact:** `Windows\AppCompat\Programs\Amcache.hve` (sidecar CSV)
@@ -51,14 +110,14 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 ### `parse_shimcache`
 **Artifact:** `SYSTEM` hive → `AppCompatCache` value
-**Purpose:** Application Compatibility Cache. Records every executable the user has *navigated to or launched*, even if it never ran (T1218 LOLBin reconnaissance). Survives binary deletion.
+**Purpose:** Review executable paths in a ShimCache sidecar export. A cache entry alone cannot establish execution.
 **MITRE:** TA0002, TA0007 (Discovery)
 **References:**
 - Mandiant — *[Caching Out: The Value of Shimcache](https://www.mandiant.com/resources/blog/caching-out-the-val)*
 - FOR508 — *Advanced Incident Response*
 
 ### `parse_shellbags`
-**Artifact:** `NTUSER.DAT` (BagMRU + Bags subkey)
+**Artifact:** `NTUSER.DAT` with a `.shellbags.csv` or `.sbe.csv` sidecar
 **Purpose:** Folder access history per user — including external drives, network shares, and now-deleted folders.
 **MITRE:** TA0007, TA0009 (Collection)
 **References:**
@@ -68,7 +127,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 ### `extract_mft_timeline`
 **Artifact:** `$MFT` (NTFS Master File Table)
-**Purpose:** Filesystem-level timeline. Critical for **timestomp detection** (T1070.006) — `$SI` (Standard Information) vs `$FN` (File Name) timestamp comparison.
+**Purpose:** Read raw NTFS records or an MFTECmd export. Filter creation times using inclusive `start` and `end` bounds and optional `path_contains`. Check `skipped_records` and `path_complete` for gaps in raw input. See [Collection analysis](./collection-analysis.md).
 **MITRE:** TA0005 (Defense Evasion), TA0009
 **References:**
 - Eric Zimmerman — [`MFTECmd`](https://ericzimmerman.github.io/)
@@ -77,17 +136,16 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - Trustwave SpiderLabs — *[$SI vs $FN Detection](https://www.sans.org/blog/digital-forensics-detecting-time-stamp-manipulation/)*
 
 ### `list_scheduled_tasks`
-**Artifact:** `\Windows\System32\Tasks\` XML + `Microsoft-Windows-TaskScheduler/Operational.evtx`
-**Purpose:** Persistence via scheduled tasks (T1053.005). A top-3 persistence mechanism in commodity malware (per the CrowdStrike Global Threat Report).
+**Artifact:** `Windows/System32/Tasks` beneath the evidence root or its `disk` subdirectory.
+**Purpose:** Inventory task files by path, size and SHA-256. Verify task contents and execution separately.
 **MITRE:** TA0003 (Persistence)
 **References:**
 - MITRE ATT&CK — [T1053.005 Scheduled Task](https://attack.mitre.org/techniques/T1053/005/)
 - Microsoft Docs — *Task Scheduler XML Schema*
-- CrowdStrike — *2024 Global Threat Report* (T1053 prevalence)
 
 ### `analyze_usb_history`
 **Artifacts:** `SYSTEM` hive → `USBSTOR`, `MountedDevices`, `setupapi.dev.log`
-**Purpose:** Every USB removable device ever inserted, with first/last connect timestamps and serial numbers. Critical for IP-KVM / insider-threat investigation.
+**Purpose:** Review vendor and product IDs and setup log timestamps. Verify the physical device independently.
 **MITRE:** TA0001 (Initial Access), TA0009
 **References:**
 - *[Forensics 101: Acquiring an Image](https://www.sans.org/blog/forensics-101-acquiring-an-image-with-ftk-imager/)* (general DFIR ref)
@@ -96,7 +154,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 ### `analyze_event_logs`
 **Artifact:** `*.evtx` files (Security, System, Application, Sysmon), consumed as a pre-extracted JSON export (`events_json`)
-**Purpose:** Windows event log analysis with a rule pack; returns triggered alerts grouped by severity. Surfaces clearing events (T1070.001), service installations, account creation. Raw `.evtx` files are reached through the `sift_evtxecmd_parse` adapter.
+**Purpose:** Apply detection rules to exported events. For raw files use `parse_evtx` for header metadata or `sift_evtxecmd_parse` for decoded events.
 **MITRE:** TA0005, TA0006, TA0008
 **References:**
 - Microsoft Docs — *[Audit Policy Recommendations](https://docs.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations)*
@@ -104,7 +162,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - Florian Roth — *[Sigma rules](https://github.com/SigmaHQ/sigma)* (rule corpus the IOCs are drawn from)
 
 ### `analyze_windows_logons`
-**Artifact:** Security EVTX (4624 / 4625 / 4634 / 4647 / 4648 / 4672)
+**Artifact:** Exported Security events (4624 / 4625 / 4634 / 4647 / 4648 / 4672)
 **Purpose:** Logon-type analysis — distinguishes interactive (type 2), network (type 3), RDP (type 10), and explicit-credential (type 9 / 4648).
 **MITRE:** TA0006, TA0008
 **References:**
@@ -121,7 +179,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - F-Secure / WithSecure — *[Lateral Movement field manual](https://blog.f-secure.com/lateral-movement-techniques/)*
 
 ### `detect_brute_force_rdp`
-**Artifact:** Security EVTX (4625 with logon type 10)
+**Artifact:** Exported Security events (4625 with logon type 10)
 **Purpose:** RDP-specific brute force detection. Distinguishes credential stuffing, password spray, and single-account targeting based on source-IP and user-name patterns.
 **MITRE:** TA0006 (T1110.001 / T1110.003)
 **References:**
@@ -129,8 +187,8 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - BSI (German Federal IT) — *[Detecting RDP Brute Force](https://www.bsi.bund.de/EN/Home/home_node.html)*
 
 ### `detect_persistence`
-**Artifacts:** Run keys, services, scheduled tasks, WMI subscriptions
-**Purpose:** Cross-mechanism persistence enumeration with anomaly scoring (recently created entries in user-writable paths get higher scores).
+**Artifacts:** Run keys, services and scheduled tasks. Use `detect_wmi_persistence` for WMI binding exports.
+**Purpose:** Review persistence candidates across the supplied records.
 **MITRE:** TA0003 (T1547, T1543, T1053, T1546)
 **References:**
 - MITRE ATT&CK — Persistence tactic page (every sub-technique)
@@ -149,7 +207,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 ## Windows AD
 
 ### `analyze_kerberos_events`
-**Artifact:** Domain controller Security EVTX (4768 / 4769 / 4770 / 4771)
+**Artifact:** Exported domain controller Security events (4768 / 4769 / 4770 / 4771)
 **Purpose:** Kerberos attack detection — Kerberoasting (RC4 ticket request), AS-REP Roasting (no pre-auth), Golden / Silver Ticket residue.
 **MITRE:** TA0006 (T1558.003 Kerberoasting, T1558.004 AS-REP Roasting)
 **References:**
@@ -160,6 +218,32 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 ---
 
 ## macOS
+
+See [Platform artifacts](./platform-artifacts.md) for input formats and limits.
+
+### `inspect_macos_unified_log`
+
+Group exported events by process and check UTC coverage.
+
+### `decode_macos_unified_log`
+
+Normalize event metadata and hash available messages.
+
+### `query_macos_unified_log`
+
+Filter exports by process, subsystem and literal message content.
+
+### `analyze_macos_screen_sharing`
+
+Review screen sharing events and message clues in exported logs.
+
+### `search_macos_process_memory`
+
+Locate a known UTF-8 marker in a prepared memory slice.
+
+### `verify_macos_process_memory`
+
+Compare a prepared slice or byte range with a known SHA-256 digest.
 
 ### `parse_unified_log`
 **Artifact:** `log show --style ndjson` output
@@ -181,7 +265,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - FOR518
 
 ### `parse_fsevents`
-**Artifact:** `/.fseventsd/` (root-only)
+**Artifact:** A CSV export of `/.fseventsd/`
 **Purpose:** macOS filesystem event stream. Records create / rename / delete / modify operations on every mounted volume (T1070.004 indicators).
 **MITRE:** TA0005, TA0009
 **References:**
@@ -225,6 +309,10 @@ Added in v0.6.1.
 ---
 
 ## Linux
+
+### `parse_systemd_units`
+
+Read a unit or drop-in file, including repeated and empty directives. See [Platform artifacts](./platform-artifacts.md).
 
 ### `parse_auditd_log`
 Added in v0.4.
@@ -312,6 +400,64 @@ Added in v0.6.0 (supply-chain IOC sweep).
 ---
 
 ## Cross-platform
+
+See [Collection analysis](./collection-analysis.md) and [Platform artifacts](./platform-artifacts.md) for input formats and limits.
+
+### `list_evidence_tree`
+
+List files and directories under a collection path, skipping symlinks.
+
+### `find_evidence_files`
+
+Match a literal substring in evidence paths.
+
+### `read_evidence_text`
+
+Preview numbered lines from one UTF-8 file.
+
+### `search_evidence_content`
+
+Locate literal text in small UTF-8 files and return line digests.
+
+### `detect_extension_mismatch`
+
+Compare a file signature with its extension. Confirm any mismatch independently.
+
+### `parse_email_archive`
+
+Read EML or mbox headers without returning bodies or attachments.
+
+### `validate_sigma_rule`
+
+Check a local YAML rule against the supported Sigma subset.
+
+### `report_log_coverage`
+
+Measure timestamp ranges and gaps in structured or W3C logs.
+
+### `correlate_web_requests_to_processes`
+
+Locate process starts close to request times. Check other evidence before inferring a causal link.
+
+### `analyze_aws_cloudtrail`
+
+Count API events and explicit error codes in CloudTrail exports.
+
+### `query_tanium_recorder`
+
+Filter normalized offline Recorder events by host, process and event type.
+
+### `list_process_environment`
+
+Count variable names in a captured environment without returning values.
+
+### `list_installed_software`
+
+Read names, versions and publishers from package and software inventories.
+
+### `scan_site_packages_autorun_modules`
+
+Inspect Python startup files without importing them.
 
 ### `parse_jsonl_events`
 
@@ -410,7 +556,7 @@ Format reference: [JSON Lines](https://jsonlines.org/).
 **MITRE:** TA0004 (T1068, T1134, T1548)
 
 ### `analyze_web_access_log`
-**Input:** Apache / Nginx / IIS access log (CLF or combined log format)
+**Input:** Apache and nginx access logs or IIS W3C logs with a `#Fields` header.
 **Purpose:** SQLi, LFI, SSRF, Log4Shell, RCE, webshell-call signature matching.
 **MITRE:** TA0001 (T1190 Exploit Public-Facing App)
 **References:**
@@ -494,8 +640,7 @@ To make the boundary explicit, here are functions a general-purpose agent might 
 | `mount` / `umount` | Architectural — modifies host state |
 | `network_egress` / `curl` / `wget` | The forensic tool registry excludes general network clients. Live model requests run separately. |
 | `kill_process` / `terminate` | Process control is outside the analysis scope. See the [roadmap](./roadmap.md). |
-| `volatility_summary` | Never shipped as a free-form summary. Memory analysis is reached only through the 12 typed `sift_vol3_*` adapters |
-| `parse_evtx` (raw EVTX, native) | Native path is `analyze_event_logs` on pre-extracted JSON; raw EVTX is reached through the typed `sift_evtxecmd_parse` adapter |
+| `volatility_summary` | Never shipped as a free-form summary. Use `sift_vol3_*` for supported memory images and the [macOS slice readers](./platform-artifacts.md) for prepared byte ranges. |
 | `duckdb_timeline_correlate` (raw SQL) | Replaced by typed `correlate_timeline` for safety |
 
 The negative set is asserted by tests: `tests/test_mcp_surface.py::test_destructive_functions_are_not_exposed` checks the forbidden names, and `tests/test_mcp_bypass.py::test_surface_is_exact_positive_and_negative_set` asserts both the exact positive set (all registered names) and the negative set (`execute_shell`, `write_file`, `mount`, `umount`, `eval`, `exec_python`, `network_egress`, `delete_file`, `system`, `spawn_process`, `kill_process`). If any of the above appear on the surface, those tests fail.
@@ -514,7 +659,7 @@ For extending the surface, see [`CONTRIBUTING.md`](../CONTRIBUTING.md). New func
 
 ## See also
 
-- [External tool adapters](./sift-adapter-layer.md) — the 25 `sift_*` adapters, binary resolution and input requirements
+- [External tool adapters](./sift-adapter-layer.md) — the `sift_*` and `pcap_*` families, binary resolution and input requirements
 - [Platform support](./platform-support.md) — analysis-target matrix, functions by platform, MITRE ATT&CK coverage
 - [Architecture](./architecture.md) — the read-only MCP boundary and the audit chain
 - [Threat model](./threat-model.md) — what the boundary defends against

@@ -1,5 +1,3 @@
-"""Use synthetic files and a scripted Messages client with real MCP sessions."""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +36,6 @@ def response(rows):
 
 
 class Messages:
-    """Simulate only the model endpoint. The actual tool has to return the event."""
-
     def __init__(self, primary, secondary, alias=False):
         self.scripts = {"first": primary, "second": secondary}
         self.turns = []
@@ -66,7 +62,9 @@ class Messages:
                 type="tool_use",
                 name="parse_jsonl_events",
                 id="call01",
-                input={"log_path": "events.jsonl"},
+                input={
+                    "log_path": "second.jsonl" if model == "second" else "events.jsonl"
+                },
             )
             reason = "tool_use"
         else:
@@ -87,6 +85,9 @@ def case(tmp_path):
     event = root / "events.jsonl"
     event.write_text(
         '{"action":"session-ended","message":"synthetic untrusted text"}\n'
+    )
+    (root / "second.jsonl").write_text(
+        '{"action":"session-ended","provider":"second-sensor"}\n'
     )
     folder = tmp_path / "results"
     folder.mkdir(mode=0o700)
@@ -245,13 +246,11 @@ def test_changed_metadata_stops_review(case, monkeypatch):
 
 
 def test_live_cli_uses_sdk_without_sending_data(case, monkeypatch):
-    """Drive the real SDK serializer and both MCP sessions with an in-memory transport."""
     import secrets
 
     import anthropic
     import httpx
 
-    # Use the same transport family as the installed SDK.
     if not issubclass(anthropic.DefaultHttpxClient, httpx.Client):
         import httpx2 as httpx
 
@@ -385,3 +384,70 @@ def test_mcp_environment_excludes_credentials(monkeypatch):
     assert "synthetic-marker" not in env.values()
     assert env["DFIR_YARA_BIN"] == "example-tool"
     assert "dfir_mcp" in env["PYTHONPATH"]
+
+
+def test_copied_artifact_cannot_corroborate(case):
+    root, folder = case
+    (root / "second.jsonl").write_bytes((root / "events.jsonl").read_bytes())
+    _, report = execute(case, response([finding()]), response([decision()]))
+    assert not report["findings"]
+    row = report["unresolved"][0]
+    assert row["status"] == "insufficient"
+    assert row["review"]["source_comparison"] == "same_content"
+    summary = json.loads((folder / "summary.json").read_text())
+    assert (
+        summary["analyst"]["tool_catalog_sha256"]
+        == summary["reviewer"]["tool_catalog_sha256"]
+    )
+    assert summary["analyst"]["tools_with_results"] == ["parse_jsonl_events"]
+
+
+def test_missing_digest_stays_unresolved():
+    record = review.Record("id", "parse_evtx", QUOTE)
+    report = review.Pass("reviewer", {"findings": [decision()]}, {"R1": record})
+    row = review.reconcile([finding()], report)[0]
+    assert row["review"]["source_comparison"] == "unverified"
+    assert row["status"] == "insufficient"
+
+
+def test_inventory_hints_include_files_outside_preview(tmp_path):
+    for i in range(201):
+        (tmp_path / f"{i}.txt").touch()
+    (tmp_path / "z.EVTX").touch()
+    (tmp_path / "z.PCAPNG").touch()
+    inventory = investigation.inventory(tmp_path)
+    assert len(inventory.preview) == 200
+    assert inventory.suggested_tools == {
+        "parse_evtx": 1,
+        "pcap_capture_info": 1,
+        "pcap_protocol_hierarchy": 1,
+    }
+    import dfir_mcp
+
+    assert not {n for hints in investigation._ROUTES.values() for n in hints} - set(
+        dfir_mcp._REGISTRY
+    )
+
+
+def test_live_adapter_keeps_binary_preview_local(tmp_path):
+    class TestSession:
+        async def call_tool(self, name, arguments):
+            data = {
+                "source": {"path": str(tmp_path / "disk.raw"), "sha256": "1" * 64},
+                "preview_base64": "omitted-content",
+                "size_bytes": 3,
+            }
+            return SimpleNamespace(
+                isError=False, content=[SimpleNamespace(text=json.dumps(data))]
+            )
+
+    state = live.LiveRunState("EXAMPLE", tmp_path, max_iterations=1)
+    tools = review.LoggedTools(TestSession(), state, "A", root=tmp_path)
+    response = asyncio.run(
+        tools.call_tool("sift_tsk_icat_extract", {"path": "disk.raw", "inode": 3})
+    )
+    assert "omitted-content" not in response.content[0].text
+    assert str(tmp_path) not in response.content[0].text
+    assert "disk.raw" in tools.records["A1"].visible
+    assert tools.records["A1"].source_sha256 == "1" * 64
+    tools.verify()

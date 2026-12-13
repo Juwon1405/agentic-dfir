@@ -1,5 +1,3 @@
-"""Read a bounded window of exported JSON Lines events with line-level provenance."""
-
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +11,7 @@ _MAX_BYTES = 1 << 20
 _MAX_LINE = 64 << 10
 _MAX_LINES = 4096
 _MAX_FIELD = 120
-_MAX_PREVIEW = 22_000  # Reserve space for stop metadata under the live result cap.
+_MAX_PREVIEW = 22_000
 _FIELDS = (
     "timestamp",
     "@timestamp",
@@ -63,7 +61,6 @@ def _finite_number(text):
 
 
 def _project(obj: dict) -> tuple[dict, list[str]]:
-    """Expose selected scalar metadata. Leave free text in the original file."""
     fields: dict[str, str | int | float] = {}
     shortened: list[str] = []
     for key in _FIELDS:
@@ -74,7 +71,7 @@ def _project(obj: dict) -> tuple[dict, list[str]]:
             for part in key.split("."):
                 value = value.get(part) if isinstance(value, dict) else None
         if isinstance(value, str):
-            value.encode("utf-8")  # Reject invalid surrogate escapes.
+            value.encode("utf-8")
             if len(value) > _MAX_FIELD:
                 shortened.append(key)
             fields[key] = value[:_MAX_FIELD]
@@ -121,8 +118,6 @@ def parse_jsonl_events(log_path: str, start_line: int = 1, limit: int = 10) -> d
         data = stream.read(_MAX_BYTES + 1)
     clipped = len(data) > _MAX_BYTES
     data = data[:_MAX_BYTES]
-    # Only complete lines can be evidence. A clipped JSON string might still
-    # parse as a valid but different object if its suffix were silently lost.
     if clipped:
         data = data[: data.rfind(b"\n") + 1]
     source = {"path": log_path, "bytes_hashed": len(data)}
@@ -168,8 +163,6 @@ def parse_jsonl_events(log_path: str, start_line: int = 1, limit: int = 10) -> d
                     result["events"].append(event)
                     if len(json.dumps(result, indent=2)) > _MAX_PREVIEW:
                         if len(result["events"]) == 1:
-                            # Retain a verifiable reference even when one row
-                            # exceeds the output budget after JSON escaping.
                             event["fields"] = {}
                             event.pop("shortened", None)
                             event["metadata_omitted"] = True

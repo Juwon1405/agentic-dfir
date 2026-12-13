@@ -1,16 +1,3 @@
-"""
-sift_adapters.recmd — Eric Zimmerman RECmd wrapper.
-
-RECmd reads Windows Registry hives and supports batch queries.
-
-Tool: RECmd (.NET 6 cross-platform)
-Source: https://github.com/EricZimmerman/RECmd
-Example tool directory: /opt/EricZimmermanTools/
-
-Registered tools:
-    sift_recmd_run_batch       Run a built-in or custom batch (e.g. ASEPs.reb)
-    sift_recmd_query_key       Query a specific registry path
-"""
 from __future__ import annotations
 
 import csv
@@ -26,20 +13,18 @@ from ._common import (
     safe_evidence_input,
 )
 
-RECMD_TIMEOUT_SECONDS = 900  # 15 min
+RECMD_TIMEOUT_SECONDS = 900
 
 
 def _recmd_bin() -> str:
     return _which("RECmd", env_var="DFIR_RECMD_BIN")
 
 
-# Curated list of ASEP-relevant batch files shipped with RECmd.
-# These map to common persistence + DFIR enumeration patterns.
 _KNOWN_BATCHES = {
-    "ASEPs": "RECmd_Batch_MC.reb",   # Maxim Suhanov's ASEP enumerator
-    "kroll":  "Kroll_Batch.reb",     # Kroll's full DFIR batch
+    "ASEPs": "RECmd_Batch_MC.reb",
+    "kroll":  "Kroll_Batch.reb",
     "USB":    "USB.reb",
-    "All":    "RECmd_Batch_MC.reb",  # alias
+    "All":    "RECmd_Batch_MC.reb",
 }
 
 
@@ -86,7 +71,7 @@ def sift_recmd_run_batch(
             "--bn", batch_file,
             "--csv", str(workdir),
             "--csvf", "recmd.csv",
-            "--nl",  # no logo (suppress banner)
+            "--nl",
         ]
         result = run_tool(cmd, timeout=RECMD_TIMEOUT_SECONDS,
                           capture_files=[out_csv])

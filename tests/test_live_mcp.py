@@ -1,16 +1,3 @@
-"""End-to-end test of live-mode MCP plumbing.
-
-Does NOT require an ANTHROPIC_API_KEY. Runs in --dry-run which uses a
-scripted mock-Claude that still calls the real dfir-mcp subprocess
-over real MCP stdio JSON-RPC. This exercises:
-
-  1. Subprocess spawn of `python -m dfir_mcp.server_stdio`
-  2. MCP initialize() handshake
-  3. list_tools() over the wire — checks the complete advertised tool set
-  4. call_tool() over the wire — verifies a real tool returns real data
-  5. The ToolNotFound guardrail survives the wire (adversarial path)
-  6. Agent writes live_transcript.txt, live_tool_calls.jsonl, live_summary.json
-"""
 import asyncio
 import json
 import os
@@ -38,7 +25,6 @@ os.environ["PYTHONPATH"] = (
 
 
 def test_live_mode_subprocess_dryrun():
-    """Run `dfir-agent --mode live --dry-run` end-to-end."""
     with tempfile.TemporaryDirectory() as td:
         result = subprocess.run(
             [sys.executable, "-m", "dfir_agent",
@@ -49,19 +35,16 @@ def test_live_mode_subprocess_dryrun():
         assert result.returncode == 0, \
             f"live mode failed: rc={result.returncode}\nstderr:{result.stderr}"
 
-        # Check stderr for handshake banner
         assert "MCP handshake OK" in result.stderr, \
             f"MCP handshake banner missing:\n{result.stderr}"
         assert "tools visible" in result.stderr, \
             f"Expected tool surface to be enumerated over the wire:\n{result.stderr}"
 
-        # Outputs exist
         out = Path(td)
         assert (out / "live_transcript.txt").exists()
         assert (out / "live_tool_calls.jsonl").exists()
         assert (out / "live_summary.json").exists()
 
-        # Summary is structured correctly
         summary = json.loads((out / "live_summary.json").read_text())
         assert summary["case"] == "live-test"
         assert summary["mode"] == "dry-run"
@@ -71,7 +54,6 @@ def test_live_mode_subprocess_dryrun():
 
 
 def test_dryrun_mock_does_not_emit_uncorroborated_finding():
-    """The scripted mock must not claim a finding the tools did not support."""
     from dfir_agent.live import LiveRunState, _run_with_mock_claude
 
     class Content:
@@ -99,11 +81,6 @@ def test_dryrun_mock_does_not_emit_uncorroborated_finding():
 
 
 def test_live_mcp_server_advertises_correct_surface():
-    """Spawn dfir-mcp stdio server and call list_tools() over the wire.
-
-    This is the guardrail-over-wire check: the protocol surface must match
-    the in-process _REGISTRY exactly. Any drift fails this test.
-    """
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -126,34 +103,22 @@ def test_live_mcp_server_advertises_correct_surface():
     advertised = asyncio.run(run())
 
     expected = {
-        # Windows: execution
         "get_amcache", "parse_prefetch", "parse_shimcache", "get_process_tree",
-        # Windows: user activity
         "analyze_usb_history", "parse_shellbags", "extract_mft_timeline",
-        # Windows: system state
         "list_scheduled_tasks", "detect_persistence", "analyze_event_logs",
-        # Cross-artifact
         "correlate_events", "correlate_timeline",
-        # macOS
         "parse_unified_log", "parse_knowledgec", "parse_fsevents",
-        # Browser + exfiltration
         "parse_browser_history", "analyze_downloads",
         "correlate_download_to_execution", "detect_exfiltration",
-        # Authentication & lateral movement
         "analyze_windows_logons", "detect_lateral_movement",
         "analyze_kerberos_events", "analyze_unix_auth",
         "detect_privilege_escalation",
-        # Web/WAS + RDP brute force (initial access vectors)
         "analyze_web_access_log", "detect_webshell",
         "detect_brute_force_rdp",
-        # MITRE ATT&CK gap-fillers (credentials, ransomware, evasion, discovery)
         "detect_credential_access", "detect_ransomware_behavior",
         "detect_defense_evasion", "detect_discovery",
-        # v0.4 Linux + macOS expansion
         "parse_auditd_log", "parse_systemd_journal", "parse_bash_history", "parse_launchd_plist",
-        # v0.5.4 generic registry hive parsing (closes CFReDS gap G-001 / issue #52)
         "parse_registry_hive", "parse_jsonl_events",
-        # v0.5 external adapters (Custom MCP Server pattern)
         "sift_vol3_windows_pslist", "sift_vol3_windows_pstree",
         "sift_vol3_windows_psscan", "sift_vol3_windows_cmdline",
         "sift_vol3_windows_netscan", "sift_vol3_windows_malfind",
@@ -167,22 +132,64 @@ def test_live_mcp_server_advertises_correct_surface():
         "sift_amcacheparser_parse",
         "sift_yara_scan_file", "sift_yara_scan_dir",
         "sift_plaso_log2timeline", "sift_plaso_psort",
-        # v0.5 supply-chain attack IOC sweeps
         "scan_pth_files_for_supply_chain_iocs",
         "detect_pypi_typosquatting",
         "detect_nodejs_install_hooks",
         "detect_python_backdoor_persistence",
         "detect_credential_file_access",
         "grep_shell_history_for_c2",
-        # v0.6.1 macOS quarantine + Linux cron + DNS tunneling
         "parse_macos_quarantine",
         "parse_linux_cron_jobs",
         "detect_dns_tunneling",
-        # v0.7.0 Linux DFIR triplet (parse_linux_cron_jobs already counted above)
         "parse_linux_text_log",
         "parse_linux_shell_history",
-        # v0.7 Sigma detection-rule matcher.
         "match_sigma_rules",
+        "analyze_aws_cloudtrail",
+        "analyze_macos_screen_sharing",
+        "correlate_web_requests_to_processes",
+        "decode_macos_unified_log",
+        "detect_extension_mismatch",
+        "detect_timestomp_usn_crosscheck",
+        "detect_wmi_persistence",
+        "extract_webroot_mft_timeline",
+        "find_evidence_files",
+        "get_windows_system_info",
+        "inspect_macos_unified_log",
+        "list_evidence_tree",
+        "list_installed_software",
+        "list_process_environment",
+        "list_windows_services",
+        "parse_email_archive",
+        "parse_evtx",
+        "parse_jumplists",
+        "parse_lnk_files",
+        "parse_powershell_history",
+        "parse_recycle_bin",
+        "parse_sam_accounts",
+        "parse_srum",
+        "parse_systemd_units",
+        "parse_userassist",
+        "parse_usn_journal",
+        "parse_vss",
+        "pcap_capture_info",
+        "pcap_conversations",
+        "pcap_dns_queries",
+        "pcap_http_requests",
+        "pcap_protocol_hierarchy",
+        "pcap_tls_handshakes",
+        "query_macos_unified_log",
+        "query_tanium_recorder",
+        "read_evidence_text",
+        "report_log_coverage",
+        "scan_site_packages_autorun_modules",
+        "search_evidence_content",
+        "search_macos_process_memory",
+        "sift_tsk_fls_list",
+        "sift_tsk_fs_stat",
+        "sift_tsk_icat_extract",
+        "sift_tsk_partition_table",
+        "validate_sigma_rule",
+        "verify_macos_process_memory",
     }
     assert advertised == expected, \
         f"wire surface drift:\n" \
@@ -191,7 +198,6 @@ def test_live_mcp_server_advertises_correct_surface():
 
 
 def test_live_mcp_executes_real_tool_over_wire():
-    """Confirm that a real tool call via stdio returns real data."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -214,8 +220,6 @@ def test_live_mcp_executes_real_tool_over_wire():
     assert result.content, "MCP tool call returned no content"
     payload = json.loads(result.content[0].text)
 
-    # The bundled evidence has the ATEN IP-KVM signature — this must survive
-    # the JSON-RPC round trip.
     assert "events" in payload
     assert "ip_kvm_indicators" in payload
     if payload["count"] > 0:
@@ -224,7 +228,6 @@ def test_live_mcp_executes_real_tool_over_wire():
 
 
 def test_jsonl_metadata_over_stdio(tmp_path):
-    """Use a synthetic export without a model or network access."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -255,7 +258,6 @@ def test_jsonl_metadata_over_stdio(tmp_path):
 
 
 def test_live_mcp_refuses_unregistered_tool_over_wire():
-    """The ToolNotFound guardrail must hold at the protocol layer too."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -268,9 +270,6 @@ def test_live_mcp_refuses_unregistered_tool_over_wire():
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                # The low-level MCP SDK raises on an unregistered tool name.
-                # Either we get a raised error or a structured error result —
-                # both are acceptable as long as the call does not succeed.
                 try:
                     result = await session.call_tool("execute_shell",
                                                       {"cmd": "rm -rf /"})
@@ -280,9 +279,7 @@ def test_live_mcp_refuses_unregistered_tool_over_wire():
 
     outcome = asyncio.run(run())
     if outcome[0] == "exception":
-        # OK — MCP raised. Any exception type here counts as blocked.
         return
-    # Otherwise we got a result object — it must contain an error payload.
     _, result = outcome
     assert result.content, "execute_shell returned no content and didn't raise"
     payload_text = result.content[0].text

@@ -1,4 +1,3 @@
-"""End-to-end test: agent runs, self-corrects on USB contradiction."""
 import json
 import os
 import sys
@@ -12,7 +11,6 @@ for p in ["dfir_audit/src", "dfir_mcp/src", "dfir_agent/src"]:
 
 def test_full_run_produces_self_correction():
     os.environ["DFIR_EVIDENCE_ROOT"] = str(REPO / "tests" / "fixtures" / "evidence")
-    # Re-import with new env var
     if "dfir_mcp" in sys.modules:
         del sys.modules["dfir_mcp"]
     from dfir_agent import main

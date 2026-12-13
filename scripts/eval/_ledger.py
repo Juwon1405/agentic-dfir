@@ -1,18 +1,3 @@
-"""Per-case benchmark ledger — one updating record of record for self + external.
-
-The old layout split self (SUMMARY.md / MODEL-COMPARISON.md) from external
-(EXTERNAL-COMPARISON.md) and rewrote each file wholesale every run, so a single
-`scripts.eval.external` run couldn't show up next to the self cases, and the
-"last run" date sat once at the top instead of per case.
-
-This module is a *ledger*: out/benchmarks/ledger.json holds, for every case
-(self AND external), the last time that case was run and its per-model result.
-Running one case — even one model of one case — updates only that case's row and
-only that model's cell, stamping that row with the current time. Nothing else is
-touched. SUMMARY.md and MODEL-COMPARISON.md are rendered from the ledger, so they
-always show the latest value per case with a per-case timestamp in the left
-column. (HISTORY.md is separate — that one is the append-only run log.)
-"""
 from __future__ import annotations
 
 import datetime as _dt
@@ -31,7 +16,6 @@ def _now() -> str:
 
 
 def _short(model: str) -> str:
-    # claude-haiku-4-5-20251001 -> haiku ; claude-sonnet-4-6 -> sonnet
     return model.split("-")[1] if "-" in model else model
 
 
@@ -39,13 +23,12 @@ def _load() -> dict:
     if _LEDGER.exists():
         try:
             return _json.loads(_LEDGER.read_text())
-        except Exception:  # noqa: BLE001
+        except Exception:
             return {}
     return {}
 
 
 def _case_sort_key(case: str):
-    # self-evaluation first, then external-evaluation; case number ascending.
     tier_rank = 0 if "self" in case else 1
     return (tier_rank, case)
 
@@ -56,7 +39,6 @@ def _all_models(ledger: dict) -> list[str]:
         for m in cd.get("models", {}):
             if m not in models:
                 models.append(m)
-    # Stable, sensible order: haiku, sonnet, opus, then anything else.
     rank = {"haiku": 0, "sonnet": 1, "opus": 2}
     return sorted(models, key=lambda m: (rank.get(_short(m), 9), m))
 
@@ -66,16 +48,6 @@ def _fmt_pct(v) -> str:
 
 
 def upsert_run(rows: list[dict], tier: str) -> None:
-    """Update the ledger with this run's per-case, per-model results.
-
-    rows: the per-case result dicts the harness builds (case, model, recall,
-          gt_detected, gt_scorable, model_findings, tokens_in, tokens_out).
-    tier: "self" or "external" (informational; the case ref already carries it).
-
-    Only the cases/models present in `rows` are touched. Each touched case row is
-    stamped with the current UTC time. Then SUMMARY.md and MODEL-COMPARISON.md are
-    re-rendered from the full ledger. Best-effort: never raises into the harness.
-    """
     try:
         _BENCH.mkdir(parents=True, exist_ok=True)
         ledger = _load()
@@ -86,7 +58,7 @@ def upsert_run(rows: list[dict], tier: str) -> None:
             if not case or not model:
                 continue
             entry = ledger.setdefault(case, {"last_run": ts, "models": {}})
-            entry["last_run"] = ts  # this case was just run
+            entry["last_run"] = ts
             entry["models"][model] = {
                 "recall": r.get("recall"),
                 "detected": r.get("gt_detected"),
@@ -97,7 +69,7 @@ def upsert_run(rows: list[dict], tier: str) -> None:
             }
         _LEDGER.write_text(_json.dumps(ledger, indent=2))
         _render(ledger)
-    except Exception:  # noqa: BLE001 — a ledger write must not fail the benchmark
+    except Exception:
         pass
 
 
@@ -105,7 +77,6 @@ def _render(ledger: dict) -> None:
     models = _all_models(ledger)
     cases = sorted(ledger, key=_case_sort_key)
 
-    # ---- SUMMARY.md — per-case ledger, timestamp in the left column ----------
     s = [
         "# Benchmark ledger — self + external",
         "",
@@ -126,7 +97,6 @@ def _render(ledger: dict) -> None:
             cells.append(_fmt_pct(md.get("recall")) if md else "—")
         s.append(f"| {cd.get('last_run', '—')} | {case} | " + " | ".join(cells) + " |")
 
-    # Per-model mean recall across all cases that have a value for that model.
     s += ["", "## Mean recall per model (across recorded cases)", "",
           "| Model | Mean recall | Cases recorded |", "|---|---|---|"]
     for m in models:
@@ -137,7 +107,6 @@ def _render(ledger: dict) -> None:
         s.append(f"| `{m}` | {_fmt_pct(mean)} | {len(vals)} |")
     _SUMMARY.write_text("\n".join(s) + "\n")
 
-    # ---- MODEL-COMPARISON.md — per-case detail, all models, with tokens ------
     c = [
         "# Model comparison — self + external",
         "",

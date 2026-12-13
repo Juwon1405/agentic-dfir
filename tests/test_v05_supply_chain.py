@@ -1,12 +1,3 @@
-"""
-Tests for v0.5 supply-chain MCP functions.
-
-Tests are read-only filesystem analyzers built on temp directories
-that mimic infected layouts. No network calls, no real exploit code.
-
-EVIDENCE_ROOT is rebound to a per-test tmp_path via an autouse fixture so
-that earlier test modules that mutated the global cannot leak across.
-"""
 import os
 import json
 import sys
@@ -17,20 +8,16 @@ import pytest
 SRC = Path(__file__).resolve().parents[1] / "dfir_mcp" / "src"
 sys.path.insert(0, str(SRC))
 
-import dfir_mcp  # noqa: E402
-from dfir_mcp import call_tool, list_tools  # noqa: E402
+import dfir_mcp
+from dfir_mcp import call_tool, list_tools
 
 
 @pytest.fixture(autouse=True)
 def _bind_evidence_root_to_tmp(tmp_path, monkeypatch):
-    """Force EVIDENCE_ROOT to tmp_path for every test in this module."""
     monkeypatch.setattr(dfir_mcp, "EVIDENCE_ROOT", tmp_path)
     yield
 
 
-# ────────────────────────────────────────────────────────────────────────
-# All 6 v0.5 supply-chain functions are surface-registered
-# ────────────────────────────────────────────────────────────────────────
 
 def test_supply_chain_functions_are_registered():
     names = {t["name"] for t in list_tools()}
@@ -46,9 +33,6 @@ def test_supply_chain_functions_are_registered():
     assert not missing, f"supply-chain functions missing from surface: {missing}"
 
 
-# ────────────────────────────────────────────────────────────────────────
-# scan_pth_files_for_supply_chain_iocs
-# ────────────────────────────────────────────────────────────────────────
 
 def test_pth_scan_flags_known_malicious_basename(tmp_path: Path):
     site = tmp_path / "site-packages"
@@ -86,16 +70,13 @@ def test_pth_scan_handles_missing_dir(tmp_path: Path):
     assert result.get("error") == "directory_not_found"
 
 
-# ────────────────────────────────────────────────────────────────────────
-# detect_pypi_typosquatting
-# ────────────────────────────────────────────────────────────────────────
 
 def test_typosquat_finds_near_neighbors(tmp_path: Path):
     sp = tmp_path / "site-packages"
     sp.mkdir()
-    (sp / "reqests").mkdir()        # dist 1 from "requests"
-    (sp / "boto4").mkdir()          # dist 1 from "boto3"
-    (sp / "requests").mkdir()       # legit — must NOT be flagged
+    (sp / "reqests").mkdir()
+    (sp / "boto4").mkdir()
+    (sp / "requests").mkdir()
     (sp / "absolutely-fine").mkdir()
 
     result = call_tool("detect_pypi_typosquatting", {"site_packages_dir": str(sp)})
@@ -105,9 +86,6 @@ def test_typosquat_finds_near_neighbors(tmp_path: Path):
     assert "requests" not in names
 
 
-# ────────────────────────────────────────────────────────────────────────
-# detect_nodejs_install_hooks
-# ────────────────────────────────────────────────────────────────────────
 
 def test_nodejs_hooks_flagged(tmp_path: Path):
     mod = tmp_path / "node_modules" / "evil-pkg"
@@ -134,9 +112,6 @@ def test_nodejs_hooks_flagged(tmp_path: Path):
     assert f["severity"] == "high"
 
 
-# ────────────────────────────────────────────────────────────────────────
-# detect_python_backdoor_persistence
-# ────────────────────────────────────────────────────────────────────────
 
 def test_backdoor_persistence_sysmon_pattern(tmp_path: Path):
     home = tmp_path / "home" / "alice"
@@ -162,9 +137,6 @@ def test_backdoor_persistence_no_false_positive(tmp_path: Path):
     assert result["locations_with_content"] == 0
 
 
-# ────────────────────────────────────────────────────────────────────────
-# detect_credential_file_access
-# ────────────────────────────────────────────────────────────────────────
 
 def test_credential_files_reported(tmp_path: Path):
     home = tmp_path / "home" / "alice"
@@ -183,9 +155,6 @@ def test_credential_files_reported(tmp_path: Path):
     assert len(result["dotenv_files"]) >= 1
 
 
-# ────────────────────────────────────────────────────────────────────────
-# grep_shell_history_for_c2
-# ────────────────────────────────────────────────────────────────────────
 
 def test_shell_history_c2_match(tmp_path: Path):
     hist = tmp_path / ".zsh_history"

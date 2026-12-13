@@ -1,16 +1,3 @@
-"""
-sift_adapters.evtxecmd — Eric Zimmerman EvtxECmd wrapper.
-
-EvtxECmd parses Windows event logs and can filter records by event ID.
-
-Tool: EvtxECmd (.NET 6 cross-platform)
-Source: https://github.com/EricZimmerman/evtx
-Example tool directory: /opt/EricZimmermanTools/
-
-Registered tools:
-    sift_evtxecmd_parse        Parse a single EVTX or directory to structured rows
-    sift_evtxecmd_filter_eids  Convenience: parse + filter to specific Event IDs
-"""
 from __future__ import annotations
 
 import csv
@@ -26,7 +13,7 @@ from ._common import (
     safe_evidence_input,
 )
 
-EVTXECMD_TIMEOUT_SECONDS = 1800  # 30 min — multi-GB EVTX directories take time
+EVTXECMD_TIMEOUT_SECONDS = 1800
 
 
 def _evtxecmd_bin() -> str:
@@ -36,31 +23,11 @@ def _evtxecmd_bin() -> str:
 def _run_evtxecmd(evtx_path: str, csv_filename: str = "evtx.csv",
                   max_rows: int | None = None,
                   row_filter=None) -> dict[str, Any]:
-    """Internal — run EvtxECmd and stream-parse the resulting CSV.
-
-    OOM-safety: EvtxECmd output for a busy Security.evtx
-    can be hundreds of MB to multiple GB. The old implementation did
-    `rows = [dict(r) for r in reader]`, materializing the ENTIRE CSV into
-    a list of dicts before any limit was applied — a textbook OOM on real
-    evidence. We now stream the CSV row-by-row and stop materializing once
-    `max_rows` matching rows are collected, while still counting the total
-    so callers can report `events_total` without holding every row.
-
-    Args:
-        max_rows: stop collecting after this many rows are kept (None =
-            keep all — only safe for small inputs / tests).
-        row_filter: optional predicate(dict) -> bool. Only rows for which
-            it returns True are kept and counted toward max_rows. Rows that
-            don't match are still counted in `total_scanned` but discarded
-            immediately, so a filtered scan never holds the non-matching
-            rows in memory.
-    """
     sample = safe_evidence_input(evtx_path)
     sample_sha = _sha256(sample) if sample.is_file() else None
 
     with _tempdir(prefix="dfir-evtxecmd-") as workdir:
         out_csv = workdir / csv_filename
-        # EvtxECmd accepts -f for single file, -d for directory
         flag = "-d" if sample.is_dir() else "-f"
         cmd = [
             _evtxecmd_bin(),
@@ -94,12 +61,6 @@ def _run_evtxecmd(evtx_path: str, csv_filename: str = "evtx.csv",
                 if max_rows is None or len(rows) < max_rows:
                     rows.append(dict(r))
                 elif max_rows is not None:
-                    # We've collected our budget; keep counting total but
-                    # stop materializing. For an unfiltered read we can
-                    # stop scanning entirely (total would just be the file
-                    # length, which the caller rarely needs precisely once
-                    # truncated); for a filtered read we keep scanning so
-                    # the matched-vs-scanned ratio stays meaningful.
                     truncated = True
                     if row_filter is None:
                         break
@@ -137,9 +98,6 @@ def _run_evtxecmd(evtx_path: str, csv_filename: str = "evtx.csv",
     },
 )
 def sift_evtxecmd_parse(evtx_path: str, limit: int = 10000) -> dict[str, Any]:
-    # OOM-safe: only materialize up to `limit` rows. total_scanned reflects
-    # how many events the CSV actually held (or, if truncated, at least
-    # `limit`+the scan that hit the cap).
     parsed = _run_evtxecmd(evtx_path, max_rows=limit)
     rows = parsed["rows"]
     return {
@@ -158,13 +116,10 @@ def sift_evtxecmd_parse(evtx_path: str, limit: int = 10000) -> dict[str, Any]:
     }
 
 
-# Event IDs used by the default filter.
 _DEFAULT_HEAVY_HITTERS = [
     "4624", "4625", "4634", "4647", "4648", "4672", "4688",
     "4697", "4698", "4702", "4720", "4732", "4769", "5140", "5145",
-    # Sysmon
     "1", "3", "11", "13",
-    # PowerShell
     "4104",
 ]
 
@@ -197,11 +152,7 @@ def sift_evtxecmd_filter_eids(
 ) -> dict[str, Any]:
     keep_eids = set(event_ids) if event_ids else set(_DEFAULT_HEAVY_HITTERS)
 
-    # OOM-safe: push the EID predicate down into the streaming reader so
-    # non-matching rows are discarded the instant they're read, never
-    # accumulated. Only up to `limit` matching rows are materialized.
     def _keep(row: dict) -> bool:
-        # EvtxECmd CSV column is "EventId" (no underscore, capital I)
         eid = str(row.get("EventId") or row.get("EventID") or "").strip()
         return eid in keep_eids
 

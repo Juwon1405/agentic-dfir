@@ -1,16 +1,3 @@
-"""
-sift_adapters.pecmd — Eric Zimmerman PECmd wrapper.
-
-PECmd exports Windows Prefetch files (.pf) to CSV.
-
-Tool: PECmd (.NET 6 cross-platform)
-Source: https://github.com/EricZimmerman/PECmd
-Example tool directory: /opt/EricZimmermanTools/
-
-Registered tools:
-    sift_pecmd_parse           Parse Prefetch directory or single .pf file
-    sift_pecmd_run_history     Convenience: extract last-N-runs per executable
-"""
 from __future__ import annotations
 
 import csv
@@ -26,17 +13,10 @@ from ._common import (
     safe_evidence_input,
 )
 
-PECMD_TIMEOUT_SECONDS = 600  # 10 min — Prefetch is small
+PECMD_TIMEOUT_SECONDS = 600
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
-    """Coerce a CSV field to int; never raise.
-
-    PECmd RunCount is overwhelmingly numeric, but locale variants and
-    occasional corruption have been observed to emit 'N/A', empty
-    strings, or other non-integer tokens. We don't want one bad row
-    to abort an entire Prefetch directory scan.
-    """
     if value is None or value == "":
         return default
     try:
@@ -155,11 +135,6 @@ def sift_pecmd_run_history(prefetch_path: str, limit: int = 200) -> dict[str, An
                 runs.append(v)
         history.append({
             "executable": row.get("ExecutableName", ""),
-            # RunCount is overwhelmingly numeric in PECmd CSVs, but
-            # an older .NET locale or a corrupted CSV can emit "N/A"
-            # or other non-numeric tokens. A bare int() would crash
-            # the whole adapter mid-batch and lose all subsequent
-            # rows — defend the call.
             "run_count": _safe_int(row.get("RunCount")),
             "runs": runs,
             "size_bytes": row.get("Size", ""),

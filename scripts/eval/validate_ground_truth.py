@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""Validate ground-truth integrity (CI / pre-commit gate).
-
-Prevents drift between the ground-truth files and the actual analysis code.
-Checks the following and exits non-zero (blocking commit / CI) on any failure:
-
-  1. expected_function is registered in the live MCP registry (dfir_mcp._REGISTRY)
-  2. evidence_path exists in the evidence pool (non-derived findings, internal cases)
-  3. host_path and evidence_path are consistent
-  4. Derived findings (self_correction / audit_chain / correlation) are exempt
-     from path checks
-
-External download cases (08-10) keep evidence off-repo and some functions are
-roadmap items, so missing paths / unimplemented functions are WARN only
-(structural errors remain FAIL).
-
-Usage:
-  python3 scripts/eval/validate_ground_truth.py            # FAIL blocks; WARN allowed
-  python3 scripts/eval/validate_ground_truth.py --strict   # WARN also blocks (CI)
-"""
 import json
 import re
 import sys
@@ -30,7 +11,6 @@ DERIVED = {"self_correction_event", "audit_chain", "correlation_finding"}
 
 
 def mcp_tools():
-    """Read tool names directly from the MCP registry."""
     src = str(REPO / "dfir_mcp" / "src")
     if src not in sys.path:
         sys.path.insert(0, src)
@@ -48,13 +28,11 @@ def path_exists(rel, root):
 
 
 def check_function(fn, tools):
-    """Validate expected_function. Returns (state, reason); state is True/False/None."""
     if not fn:
         return (False, "expected_function missing")
     fn = fn.strip()
     if fn.startswith("("):
         return (None, "unimplemented description")
-    # Split "a + b", "a, b", and "name (comment)" forms.
     parts = [re.split(r"\s*\(", p)[0].strip() for p in re.split(r"[+,]", fn)]
     parts = [p for p in parts if p]
     missing = [p for p in parts if p not in tools]
@@ -84,9 +62,6 @@ def main():
             fn = f.get("expected_dfir_mcp_function") or f.get("expected_function")
             derived = at in DERIVED
 
-            # (1) Function check. Derived findings (e.g. audit_chain) are not the
-            #     output of a specific tool, so a missing function is allowed
-            #     (if present, it is still validated).
             state, reason = check_function(fn, tools)
             if state is False and reason == "expected_function missing" and derived:
                 pass
@@ -95,7 +70,6 @@ def main():
             elif state is None and not ext:
                 case_fail.append(f"{fid}: unimplemented-description function in internal case ({fn[:40]})")
 
-            # (2)(3) Path check - non-derived & internal cases only.
             if derived or ext:
                 continue
             ep = f.get("evidence_path")

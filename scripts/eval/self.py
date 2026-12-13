@@ -35,12 +35,10 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# resolve_auth_mode lets us label each model line with its credential source
-# (oauth = cheap subscription, api = metered) before the run starts.
 sys.path.insert(0, str(REPO / "dfir_agent" / "src"))
 try:
     from dfir_agent.auth import resolve_auth_mode
-except Exception:  # pragma: no cover
+except Exception:
     def resolve_auth_mode(_model=None):
         return None
 CASE_ROOT = REPO / "examples" / "case-studies"
@@ -82,16 +80,12 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True)
     if proc.returncode != 0:
         err_lines = (proc.stderr or proc.stdout or "").strip().splitlines()
-        # Strip box-drawing / separator noise so we surface the real message,
-        # not just the border of a framed traceback (e.g. "+-----").
         meaningful = []
         for l in err_lines:
             t = l.strip().strip("+-|=_ ").strip()
             if t:
                 meaningful.append(t)
         row["error"] = " | ".join(meaningful[-3:]) if meaningful else f"exit {proc.returncode}"
-        # Persist the FULL stderr+stdout so a framed traceback is never lost to
-        # the console — lands in out/_failures/*.log (git-ignored).
         log_dir = REPO / "out" / "_failures"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / f"{case_ref.replace('/', '__')}__{model}__{dt.datetime.now():%Y%m%d-%H%M%S}.log"
@@ -114,9 +108,6 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     findings_path = out_dir / "findings.json"
     truth_path = CASE_ROOT / case_ref / "truth.json"
 
-    # Only sample evaluations retry an empty findings list once. Read the
-    # final sample run here. The separate --evidence workflow never retries
-    # solely because the analyst reported no findings.
     try:
         summ = json.loads((out_dir / "summary.json").read_text())
         usage = summ.get("usage", {})
@@ -126,12 +117,10 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     except Exception:
         pass
 
-    # Missing usage prevents us from distinguishing an incomplete run
-    # from a genuine zero score. Exclude this result from the mean.
     if row["tokens_in"] is None and row["tokens_out"] is None:
         row["error"] = "no LLM response (empty token usage — likely rate/usage limit)"
         print(f"     FAILED: {row['error']}")
-        return row  # ok stays False, recall stays None
+        return row
 
     if truth_path.is_file():
         score_cmd = [sys.executable, str(REPO / "scripts" / "eval" / "score.py"),
@@ -199,11 +188,6 @@ def build_markdown(rows: list[dict], models: list[str]) -> str:
 
 
 def _write_summary(rows: list[dict], models: list[str]) -> None:
-    """Write a compact, human-readable digest to SUMMARY.md.
-
-    The matrix file is the full table; this is the at-a-glance view: per-model
-    average recall plus a per-case recall column for each model. Rewritten every
-    run so it always reflects the latest measurement."""
     today = dt.date.today().isoformat()
     cases = sorted({r["case"] for r in rows})
 
@@ -269,20 +253,12 @@ def main(argv=None) -> int:
     if args.dry_run:
         return 0
 
-    # Always persist results — single model or several. The matrix file holds
-    # the full per-case x per-model table; SUMMARY.md holds a compact
-    # human-readable digest. Both are rewritten every run so they reflect the
-    # latest measurement rather than going stale.
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    # Per-case ledger (record of record): updates only this run's cases/models,
-    # stamps each with the current time, and renders SUMMARY.md +
-    # MODEL-COMPARISON.md covering self AND external together.
     _eval_dir = str(REPO / "scripts" / "eval")
     if _eval_dir not in sys.path:
         sys.path.insert(0, _eval_dir)
     import _ledger
     _ledger.upsert_run(rows, "self")
-    # Append-only run log (separate from the ledger; accumulates over time).
     from _history import append_run as _append_run
     _append_run("self", rows, args.models)
     print(f"\nResults written:")

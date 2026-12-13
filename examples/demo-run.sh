@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Agentic-DFIR — reproducible demo run.
-#
-# Produces, from a clean checkout:
-#   out/demo/audit.jsonl        (chain-verifiable)
-#   out/demo/progress.jsonl     (iteration-by-iteration)
-#   out/demo/report.json        (final findings)
-#
-# examples/out/ref-01/ is the committed reference run and is left untouched.
 
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

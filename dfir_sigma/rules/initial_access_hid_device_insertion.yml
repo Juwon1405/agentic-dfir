@@ -17,7 +17,7 @@ detection:
   selection:
     event_type: usb_insert
   keyboard_class:
-    - device_class_guid: "{4d36e96b-e325-11ce-bfc1-08002be10318}"  # Keyboard
+    - device_class_guid: "{4d36e96b-e325-11ce-bfc1-08002be10318}"
     - device_description|contains: "Keyboard"
   condition: selection and keyboard_class
 falsepositives:

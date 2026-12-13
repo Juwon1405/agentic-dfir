@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Start with a local evidence check. Live review and sample runs are explicit.
-
-Run python3 analyze.py --help for options and docs/investigations.md for
-the operator workflow. Bundled cases retain their original scoring layout.
-"""
 from __future__ import annotations
 
 import argparse
@@ -15,17 +10,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 REPO = Path(__file__).resolve().parent
 CASE_ROOT = REPO / "examples" / "case-studies"
 TIERS = ("self-evaluation", "external-evaluation")
 
-# Default model. Kept in sync with the
-# dfir_agent default; override per run with --model or the DFIR_MODEL env var.
 DEFAULT_MODEL = "claude-haiku-4-5-20251001"
 
-# Map a case directory to the external dataset short-name used by the
-# downloader, so --download and the remediation hint print the exact command.
 EXTERNAL_DATASET_BY_CASE = {
     "external-evaluation/case-01": "cfreds",
     "external-evaluation/case-02": "hadi1",
@@ -41,8 +32,8 @@ NO_KEY_MESSAGE = (
 @dataclass
 class Case:
     tier: str
-    case_id: str           # e.g. "case-01"
-    ref: str               # e.g. "self-evaluation/case-01"
+    case_id: str
+    ref: str
     path: Path
     truth_path: Path
     evidence_root: Path
@@ -53,8 +44,6 @@ class Case:
 
 
 def discover_cases(root: Path = CASE_ROOT) -> list[Case]:
-    """Dynamically discover every case-*/ under each tier. No case numbers are
-    special-cased."""
     cases: list[Case] = []
     for tier in TIERS:
         tier_dir = root / tier
@@ -93,8 +82,6 @@ def _download_hint(case: Case) -> str:
 
 
 def _resolve_evidence(case: Case, *, allow_download: bool) -> int:
-    """Validate a case is runnable. Returns 0 if ready, non-zero otherwise,
-    printing fail-fast diagnostics with clear remediation."""
     if not case.truth_path.is_file():
         print(f"Error: {case.ref} is missing truth.json at {case.truth_path}. "
               f"This is a configuration error.", file=sys.stderr)
@@ -103,7 +90,6 @@ def _resolve_evidence(case: Case, *, allow_download: bool) -> int:
     if case.has_evidence:
         return 0
 
-    # No evidence yet.
     if case.tier == "external-evaluation":
         if allow_download:
             return _run_download(case)
@@ -127,7 +113,7 @@ def _run_download(case: Case) -> int:
         print(f"Error: no downloader mapping for {case.ref}.", file=sys.stderr)
         return 3
     sys.path.insert(0, str(REPO / "scripts"))
-    from eval.download import download as fetch  # noqa: WPS433
+    from eval.download import download as fetch
     print(f"[download] fetching {short} into {case.evidence_root.parent}/ ...")
     print("[download] note: this downloads the RAW disk image only (large — "
           "this can take a while). It does not analyze. After it completes, "
@@ -139,7 +125,7 @@ def _run_download(case: Case) -> int:
     print(f"    python3 analyze.py --case {case.ref}")
     try:
         fetch(short, case.evidence_root.parent)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"Error: download failed for {case.ref}: {e}", file=sys.stderr)
         return 3
     if not case.has_evidence:
@@ -155,15 +141,6 @@ def _timestamp() -> str:
 
 
 def _rotate_out_dirs(case_out_root: Path, keep: int = 10) -> None:
-    """Keep only the most recent `keep` timestamped run dirs for one case.
-
-    Every analyze run writes out/<tier>/<case-id>/<timestamp>/ with a transcript,
-    tool-call log, findings, etc. Left unchecked this grows without bound — basic
-    housekeeping says rotate it. We keep the newest `keep` runs per case (by the
-    timestamp dir name, which sorts chronologically) and delete the rest. Only
-    timestamp-shaped dirs are touched; anything else is left alone. Best-effort:
-    a cleanup failure never blocks the run.
-    """
     try:
         if not case_out_root.is_dir():
             return
@@ -180,16 +157,6 @@ def _rotate_out_dirs(case_out_root: Path, keep: int = 10) -> None:
 
 
 def _evidence_tree(root: Path, limit: int = 200) -> str:
-    """List the evidence files available under root, relative to it.
-
-    A real analyst is always handed an inventory of what was collected — they
-    don't guess blindly whether the image is Windows, macOS or Linux. Giving
-    the model the file list is that inventory, NOT a hint about the incident:
-    it says what evidence exists, not what happened or which artifact is
-    malicious. Without it the agent wastes iterations probing for Windows
-    artifacts on a macOS image (and vice-versa) and can miss the evidence
-    entirely. The scenario itself still has to be discovered from the data.
-    """
     if not root.is_dir():
         return "(no evidence files found)"
     files = sorted(p.relative_to(root).as_posix()
@@ -204,7 +171,6 @@ def _evidence_tree(root: Path, limit: int = 200) -> str:
 
 
 def _case_brief(case: Case) -> str:
-    """Show the sample inventory without disclosing its scenario or expected findings."""
     tree = _evidence_tree(case.evidence_root)
     return (
             "You are investigating a security incident on this host. The "
@@ -221,7 +187,6 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool) -> 
     if rc != 0:
         return rc
 
-    # Wire the agent to this case's own evidence_root (once per case).
     os.environ["DFIR_EVIDENCE_ROOT"] = str(case.evidence_root)
     for pkg in ("dfir_audit", "dfir_mcp", "dfir_agent", "dfir_corr"):
         p = str(REPO / pkg / "src")
@@ -234,7 +199,6 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool) -> 
 
     def _one_run() -> tuple[Path, int]:
         out_dir = REPO / "out" / case.tier / case.case_id / _timestamp()
-        # Housekeeping: rotate old runs for this case before adding a new one.
         _rotate_out_dirs(out_dir.parent, keep=10)
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"[analyze] out={out_dir}")
@@ -257,7 +221,6 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool) -> 
             return None
 
     out_dir, rc = _one_run()
-    # Sample evaluations only. Real investigations never retry an empty report.
     if _findings_count(out_dir) == 0:
         print("[analyze] findings=0 — non-determinism guard: 1 retry")
         out_dir, rc = _one_run()
@@ -268,8 +231,6 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool) -> 
 
 
 def _normalize_outputs(case: Case, out_dir: Path, model: str) -> None:
-    """Map the agent's native live outputs into the canonical filenames the
-    eval layout promises (findings.json / report.json / summary.json)."""
     live_summary = out_dir / "live_summary.json"
     findings, usage, iters = [], {}, None
     if live_summary.is_file():
@@ -397,13 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     rc_total = 0
     for case in targets:
         if download_only:
-            # Pure fetch: do not invoke the agent, do not require a key, do not
-            # try to score. Just download the raw image(s) for this case.
             rc = _resolve_evidence(case, allow_download=True)
-            # _resolve_evidence returns 3 when the image has been downloaded
-            # but not yet adapted into an evidence_root (the expected state
-            # right after a fresh --download). In that case the download
-            # itself was successful, so treat it as success here.
             if rc == 3 and case.tier == "external-evaluation":
                 rc = 0
             rc_total |= rc

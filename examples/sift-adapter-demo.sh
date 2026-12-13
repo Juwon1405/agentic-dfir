@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Agentic-DFIR — external adapter layer demonstration.
-#
-# This script proves that the external adapter layer is correctly wired
-# up by exercising it from end to end:
-#
-#   1. Confirms the full MCP tool surface is registered (native + external adapters)
-#   2. Lists every adapter and its binary-resolution status
-#   3. Calls each available adapter against case-01 evidence
-#      (or skips with a clear reason if the binary is missing)
-#   4. Verifies that path-traversal attempts are still blocked
-#   5. Verifies that calling an unregistered destructive function fails
-#
-# This demonstrates that the adapter layer is real, callable, and
-# architecturally sound.
-#
-# Run from a clean checkout:
-#   bash examples/sift-adapter-demo.sh
 
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +7,6 @@ REPO="$(cd "${HERE}/.." && pwd)"
 export DFIR_EVIDENCE_ROOT="${REPO}/examples/case-studies/self-evaluation/case-01/evidence_root"
 export PYTHONPATH="${REPO}/dfir_audit/src:${REPO}/dfir_mcp/src:${REPO}/dfir_agent/src:${REPO}/dfir_corr/src"
 
-# Pretty output
 B='\033[1;34m'; G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; C='\033[1;36m'; N='\033[0m'
 
 echo ""
@@ -34,7 +16,6 @@ echo -e "${C}║   Custom MCP server — External adapters                      
 echo -e "${C}╚══════════════════════════════════════════════════════════════════╝${N}"
 echo ""
 
-# ─── 1. Tool registration ────────────────────────────────────────────────
 echo -e "${B}═══ 1. MCP tool registration ═══${N}"
 python3 - <<'PY'
 import os
@@ -42,16 +23,13 @@ os.environ.setdefault('DFIR_EVIDENCE_ROOT', os.environ.get('DFIR_EVIDENCE_ROOT')
 from dfir_mcp import list_tools
 
 tools = list_tools()
-native = [t['name'] for t in tools if not t['name'].startswith('sift_')]
-sift = [t['name'] for t in tools if t['name'].startswith('sift_')]
+native = [t['name'] for t in tools if not t['name'].startswith(('sift_', 'pcap_'))]
+sift = [t['name'] for t in tools if t['name'].startswith(('sift_', 'pcap_'))]
 
 print(f"  Total registered tools: {len(tools)}")
 print(f"    Native (pure Python): {len(native)}")
 print(f"    external adapters:        {len(sift)}")
 print()
-# Invariants — not exact counts. Adding/removing functions does not require
-# touching this demo. Exact canonical name set is asserted in
-# tests/test_mcp_surface.py.
 assert len(tools) > 0, "no tools registered"
 assert len(native) > 0, "no native tools registered"
 assert len(sift) > 0, "no external adapter tools registered"
@@ -60,10 +38,9 @@ print("  \033[1;32m✓ MCP surface verified\033[0m")
 PY
 echo ""
 
-# ─── 2. External binary detection ────────────────────────────────────────────
 echo -e "${B}═══ 2. External tool detection ═══${N}"
 
-declare -a SIFT_BINS=("vol" "MFTECmd" "EvtxECmd" "PECmd" "RECmd" "AmcacheParser" "yara" "log2timeline.py" "psort.py")
+declare -a SIFT_BINS=("vol" "MFTECmd" "EvtxECmd" "PECmd" "RECmd" "AmcacheParser" "yara" "log2timeline.py" "psort.py" "capinfos" "tshark" "mmls" "fls" "fsstat" "icat")
 
 AVAILABLE=()
 MISSING=()
@@ -81,7 +58,6 @@ echo ""
 echo "  Available: ${#AVAILABLE[@]} / ${#SIFT_BINS[@]}"
 echo ""
 
-# ─── 3. Live adapter invocation (per-tool, with graceful skip) ───────────
 echo -e "${B}═══ 3. Live adapter calls ═══${N}"
 python3 - <<'PY'
 """
@@ -100,8 +76,6 @@ YELLOW = '\033[1;33m'
 RED = '\033[1;31m'
 RESET = '\033[0m'
 
-# Map adapter -> minimal-args dict using evidence_root paths.
-# For adapters without sample data we just confirm the not-found path.
 sample_evidence = os.environ['DFIR_EVIDENCE_ROOT']
 
 probe_args = {
@@ -128,13 +102,12 @@ probe_args = {
     },
 }
 
-sift_tools = [t['name'] for t in list_tools() if t['name'].startswith('sift_')]
+sift_tools = [t['name'] for t in list_tools() if t['name'].startswith(('sift_', 'pcap_'))]
 families_seen = {}
 for name in sift_tools:
     family = name.split('_')[1]
     families_seen.setdefault(family, []).append(name)
 
-# Probe one representative per family to keep output readable
 called_ok = 0
 graceful = 0
 other_error = 0
@@ -158,9 +131,6 @@ for family, members in sorted(families_seen.items()):
         msg = str(e).split("\n")[0][:80]
         print(f"  {YELLOW}↪{RESET} {representative}: binary missing (graceful) — {msg}")
     except PathTraversalAttempt as e:
-        # Sandbox enforcement is working — the adapter refused a path that
-        # was outside EVIDENCE_ROOT or that didn't exist. This is correct
-        # architectural behavior.
         graceful += 1
         msg = str(e).split("\n")[0][:80]
         print(f"  {YELLOW}↪{RESET} {representative}: sandbox enforcement (graceful) — {msg}")
@@ -183,7 +153,6 @@ else:
 PY
 echo ""
 
-# ─── 4. Path traversal still blocked ─────────────────────────────────────
 echo -e "${B}═══ 4. Path traversal still blocked in adapters ═══${N}"
 python3 - <<'PY'
 import os
@@ -202,23 +171,16 @@ not_blocked = 0
 
 for malicious in attacks:
     try:
-        # Try to feed a malicious path to an external adapter
         call_tool("sift_mftecmd_parse", {"mft_path": malicious})
-        # If we get here without exception, that's a problem
         not_blocked += 1
         print(f"  \033[1;31m✗ NOT BLOCKED:\033[0m {malicious!r}")
     except PathTraversalAttempt:
         blocked += 1
-        # don't print the malicious path back unobfuscated
         print(f"  \033[1;32m✓ blocked\033[0m: PathTraversalAttempt raised")
     except SiftToolNotFoundError:
-        # If MFTECmd binary isn't on PATH, the binary check fires before
-        # the path check — that's still a successful block from a security
-        # standpoint (the adapter never tried to subprocess the path)
         blocked += 1
         print(f"  \033[1;32m✓ blocked\033[0m: SiftToolNotFoundError (defense-in-depth)")
     except Exception as e:
-        # Other exceptions like FileNotFoundError also acceptable
         blocked += 1
         print(f"  \033[1;32m✓ blocked\033[0m: {type(e).__name__}")
 
@@ -231,7 +193,6 @@ else:
 PY
 echo ""
 
-# ─── 5. NEGATIVE surface unchanged ───────────────────────────────────────
 echo -e "${B}═══ 5. NEGATIVE surface unbreached ═══${N}"
 python3 - <<'PY'
 from dfir_mcp import call_tool, list_tools
@@ -240,7 +201,6 @@ forbidden = [
     "execute_shell", "write_file", "mount", "umount", "eval",
     "exec_python", "network_egress", "delete_file", "system",
     "spawn_process", "kill_process",
-    # And — make sure we didn't accidentally add a destructive adapter operation
     "sift_execute_shell", "sift_run_arbitrary", "sift_write",
 ]
 

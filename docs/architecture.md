@@ -94,6 +94,8 @@ tool output. Confirm that the transfer is permitted before either pass.
 The operator prepares the read-only mount and controls the destination
 for logs, derived artifacts and reports.
 
+Both sessions record a digest of their tool declarations. If these digests differ, review stops. A supporting reviewer must provide a verified citation from different file content. Read [the digest comparison rules](./investigations.md#how-review-handles-duplicate-evidence) before interpreting a result.
+
 ### How the controller admits a finding
 
 ![Evidence and verdict checks for each finding](./review-decisions.png)

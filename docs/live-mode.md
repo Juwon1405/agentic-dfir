@@ -68,7 +68,7 @@ it not to, but because the MCP server does not expose anything else.
 ## Setup
 
 Install the [analysis packages](./QUICKSTART.md#install-the-analysis-packages).
-Check for `Agentic-DFIR 3.0.0` with `python3 analyze.py --version`. Use
+Check for `Agentic-DFIR 3.1.0` with `python3 analyze.py --version`. Use
 `python3 analyze.py --evidence DIR --preflight` for the local check. The
 [investigation guide](./investigations.md) covers review and results.
 

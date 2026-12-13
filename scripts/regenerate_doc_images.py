@@ -17,7 +17,6 @@ MAC_DRAWIO = Path("/Applications/draw.io.app/Contents/MacOS/draw.io")
 
 
 def export_diagrams() -> None:
-    """Check both renders before replacing either published illustration."""
     executable = shutil.which("drawio") or shutil.which("draw.io")
     if not executable and MAC_DRAWIO.is_file():
         executable = str(MAC_DRAWIO)
@@ -58,7 +57,6 @@ def export_diagrams() -> None:
             print(f"Updated docs/{name}.png")
 
 
-# Synthetic notes for the two-host walkthrough. No evidence or run outputs are read.
 STAGES = (
     (
         "01-init",

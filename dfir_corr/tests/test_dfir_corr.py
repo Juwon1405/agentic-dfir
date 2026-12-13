@@ -1,8 +1,3 @@
-"""Tests for dfir_corr — the extracted correlation engine.
-
-These exercise dfir_corr in isolation, without dfir_mcp wrapping.
-Same inputs as the dfir_mcp surface tests must produce identical
-outputs (the dfir_mcp wrappers are thin pass-throughs)."""
 from __future__ import annotations
 
 import json
@@ -13,10 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import dfir_corr  # noqa: E402
+import dfir_corr
 
 
-# ─── correlate_events ─────────────────────────────────────────────────────
 
 def test_correlate_events_flags_ip_kvm_before_logon():
     usb = [{"ts": "2026-04-29T14:20:00", "is_ip_kvm": True,
@@ -45,7 +39,6 @@ def test_correlate_events_respects_proximity_window():
     usb = [{"ts": "2026-04-29T14:00:00", "is_ip_kvm": True}]
     logon = [{"ts": "2026-04-29T14:30:00", "user": "bob"}]
     r = dfir_corr.correlate_events("h_003", usb, logon, proximity_seconds=600)
-    # 30 min apart > 10 min window → no flag
     assert r["contradictions"] == []
 
 
@@ -53,11 +46,9 @@ def test_correlate_events_handles_malformed_timestamps():
     usb = [{"ts": "not-a-date", "is_ip_kvm": True}]
     logon = [{"ts": "2026-04-29T14:22:30"}]
     r = dfir_corr.correlate_events("h_004", usb, logon)
-    # malformed input drops silently — does not crash
     assert r["contradictions"] == []
 
 
-# ─── correlate_timeline ───────────────────────────────────────────────────
 
 def test_correlate_timeline_empty_input():
     r = dfir_corr.correlate_timeline([])
@@ -76,9 +67,7 @@ def test_correlate_timeline_finds_cross_source_actor_match():
     ]
     r = dfir_corr.correlate_timeline(events, window_seconds=60)
     assert r["normalized_event_count"] == 2
-    # Cross-source actor match in 3-second window
     assert len(r["correlations"]) >= 1
-    # Different types on same actor → contradiction
     assert len(r["contradictions"]) >= 1
     c = r["contradictions"][0]
     assert c["actor"] == "alice"
@@ -93,12 +82,10 @@ def test_correlate_timeline_no_match_outside_window():
          "type": "t2"},
     ]
     r = dfir_corr.correlate_timeline(events, window_seconds=60)
-    # 30 min apart, 60s window → no correlation
     assert r["correlations"] == []
     assert r["contradictions"] == []
 
 
-# ─── correlate_download_to_execution ──────────────────────────────────────
 
 def test_correlate_download_to_execution_corroborates_match():
     downloads = [{"ts": "2026-04-29T10:00:00",
@@ -114,20 +101,17 @@ def test_correlate_download_to_execution_corroborates_match():
 
 
 def test_correlate_download_to_execution_flags_uncorroborated():
-    downloads = []  # no download record
+    downloads = []
     executions = [{"ts": "2026-04-29T10:05:00",
                    "image": "C:/Windows/System32/cmd.exe"}]
     r = dfir_corr.correlate_download_to_execution(downloads, executions)
     assert len(r["uncorroborated"]) == 1
     u = r["uncorroborated"][0]
     assert "no matching download" in u["status"]
-    # Agent must revise the 'malicious download' hypothesis
     assert r["revision_required"] is True
 
 
 def test_correlate_download_to_execution_basename_match():
-    """When the execution path doesn't exactly equal the download path
-    but the basenames match (LOLBin copied/renamed), still corroborate."""
     downloads = [{"ts": "2026-04-29T10:00:00",
                   "path": "C:/Users/alice/Downloads/dropper.exe"}]
     executions = [{"ts": "2026-04-29T10:05:00",
@@ -136,14 +120,11 @@ def test_correlate_download_to_execution_basename_match():
     assert len(r["corroborated"]) == 1
 
 
-# ─── Rule pack loader ─────────────────────────────────────────────────────
 
 def test_load_rules_returns_built_in_pack():
     r = dfir_corr.load_rules()
-    # correlation-rules.yaml is shipped alongside the package
     assert "rules" in r
     assert isinstance(r["rules"], list)
-    # Must have at least the ip_kvm_precedes_logon rule
     names = [rule.get("name") for rule in r["rules"]]
     assert "ip_kvm_precedes_logon" in names
 
@@ -153,12 +134,8 @@ def test_load_rules_handles_missing_file():
     assert r["rules"] == []
 
 
-# ─── Module-level invariants ──────────────────────────────────────────────
 
 def test_dfir_corr_version_is_wellformed():
-    # Version is sourced from package metadata (pyproject.toml), NOT pinned here,
-    # so a release bump never requires editing this test. Assert it's a real,
-    # well-formed semver-ish string rather than the unknown-fallback.
     v = dfir_corr.__version__
     assert v and v != "0.0.0+unknown"
     core = v.split("+")[0].split(".")

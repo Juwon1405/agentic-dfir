@@ -1,9 +1,3 @@
-"""Offline unit tests for scripts/eval/download.py.
-
-No network is touched: the HTTP boundary (`_download`) is monkeypatched to
-write dummy bytes, so we can exercise the pure-Python split-concat, the
-browser-header construction, --dry-run, and --check-urls deterministically.
-"""
 import sys
 from pathlib import Path
 
@@ -12,12 +6,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from eval import download as dl  # noqa: E402
+from eval import download as dl
 
 
-# --------------------------------------------------------------------------- #
-# pure-Python split concatenation
-# --------------------------------------------------------------------------- #
 
 def test_concat_parts_byte_exact(tmp_path):
     parts = []
@@ -27,9 +18,8 @@ def test_concat_parts_byte_exact(tmp_path):
         p.write_bytes(payload)
         parts.append(p)
     joined = tmp_path / "joined.dd"
-    dl.concat_parts(parts, joined, chunk=8)  # tiny chunk to exercise streaming
+    dl.concat_parts(parts, joined, chunk=8)
     assert joined.read_bytes() == b"".join(payloads)
-    # the temp .partial file must not linger
     assert not joined.with_suffix(".dd.partial").exists()
 
 
@@ -40,9 +30,6 @@ def test_concat_parts_missing_raises(tmp_path):
         dl.concat_parts([p1, tmp_path / "a.002"], tmp_path / "out.dd")
 
 
-# --------------------------------------------------------------------------- #
-# browser-like headers on every request (incl. resumed range request)
-# --------------------------------------------------------------------------- #
 
 def test_request_carries_browser_user_agent():
     req = dl._build_request("https://example.test/x.001")
@@ -58,9 +45,6 @@ def test_resume_request_keeps_headers_and_adds_range():
     assert req.get_header("Range") == "bytes=100-"
 
 
-# --------------------------------------------------------------------------- #
-# end-to-end download with a fake dataset + mocked HTTP -> concat + md5 verify
-# --------------------------------------------------------------------------- #
 
 @pytest.fixture
 def fake_split_dataset(monkeypatch):
@@ -93,21 +77,17 @@ def fake_split_dataset(monkeypatch):
 def test_download_joins_dummy_splits(tmp_path, fake_split_dataset):
     final = dl.download("dummy", tmp_path)
     assert final.name == "DUMMY.dd"
-    assert final.read_bytes() == fake_split_dataset  # concatenated + md5-verified
+    assert final.read_bytes() == fake_split_dataset
 
 
 def test_dry_run_fetches_nothing(tmp_path, fake_split_dataset, capsys):
     dest = dl.download("dummy", tmp_path, dry_run=True)
     out = capsys.readouterr().out
     assert "[dry-run]" in out
-    # no parts and no joined image written
     assert not (dest / "DUMMY.001").exists()
     assert not (dest / "DUMMY.dd").exists()
 
 
-# --------------------------------------------------------------------------- #
-# --check-urls
-# --------------------------------------------------------------------------- #
 
 def test_check_urls_uses_probe(monkeypatch, fake_split_dataset):
     seen = []

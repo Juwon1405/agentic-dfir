@@ -1,5 +1,3 @@
-# Validate ground-truth <-> MCP integrity at commit time.
-# Install: pip install pre-commit && pre-commit install
 repos:
   - repo: local
     hooks:

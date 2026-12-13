@@ -1,31 +1,3 @@
-"""dfir_corr — cross-artifact correlation engine.
-
-The architectural responsibility of this package is to *surface
-contradictions* between artifacts, not to interpret them. The agent
-(dfir_agent) interprets; this package mechanically detects.
-
-Three public entry points, all pure functions:
-
-  - correlate_events(...)               proximity join, IP-KVM vs logon
-  - correlate_timeline(...)             DuckDB-backed n-source join
-  - correlate_download_to_execution(...) download → exec corroboration
-
-Design contract:
-
-  - No I/O. All inputs come in as Python data structures.
-  - No agent state. Each call is independent.
-  - Contradictions are returned as records with status='UNRESOLVED',
-    never auto-resolved.
-  - Rules are loaded from correlation-rules.yaml (shipped alongside
-    this package). The rule pack is operator-tunable without touching
-    Python.
-
-These functions are exposed to the MCP wire through dfir_mcp, which
-imports and wraps them. Calling code can use either entry point —
-direct import or via the MCP server — and gets identical behavior.
-
-The correlation engine became a separate package in 0.7.1.
-"""
 from __future__ import annotations
 
 import json
@@ -33,12 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
-# Timestamp formats we accept on input. Kept tolerant because evidence
-# sources (Plaso/log2timeline, EVTX, MFT, bash history) all have their
-# own conventions and we want to merge them without forcing a
-# normalization pass on the caller.
 _TS_FORMATS = (
     "%Y-%m-%dT%H:%M:%S.%f",
     "%Y-%m-%dT%H:%M:%S",
@@ -50,11 +18,6 @@ _TS_FORMATS = (
 
 
 def _parse_ts(s: str | None) -> datetime | None:
-    """Parse a timestamp string into a datetime, returning None on failure.
-
-    Returning None (instead of raising) is deliberate — correlation
-    functions get noisy inputs, and one malformed row should not abort
-    the whole join."""
     if not s:
         return None
     s = s.strip().rstrip("Z")
@@ -66,25 +29,16 @@ def _parse_ts(s: str | None) -> datetime | None:
     return None
 
 
-# ─── Rule pack loader ─────────────────────────────────────────────────────
 
 _RULES_PATH = Path(__file__).resolve().parent.parent.parent / "correlation-rules.yaml"
 
 
 def load_rules(path: Path | None = None) -> dict[str, Any]:
-    """Load the correlation rule pack. Caller may override with a custom
-    path for testing.
-
-    The default location is dfir_corr/correlation-rules.yaml at the
-    package root. If the file is missing or yaml is not installed, we
-    return an empty rule set rather than raising — the engine's
-    built-in joins still work, just without operator-tunable rules
-    layered on top."""
     p = path or _RULES_PATH
     if not p.exists():
         return {"rules": [], "_loaded_from": None}
     try:
-        import yaml  # type: ignore
+        import yaml
     except ImportError:
         return {"rules": [], "_loaded_from": None,
                 "_error": "pyyaml not installed; rule pack ignored"}
@@ -96,7 +50,6 @@ def load_rules(path: Path | None = None) -> dict[str, Any]:
         return {"rules": [], "_loaded_from": str(p), "_error": str(exc)}
 
 
-# ─── correlate_events ─────────────────────────────────────────────────────
 
 def correlate_events(
     hypothesis_id: str,
@@ -104,25 +57,6 @@ def correlate_events(
     logon_events: list[dict] | None = None,
     proximity_seconds: int = 600,
 ) -> dict[str, Any]:
-    """Time-proximity join — USB events vs logon events.
-
-    The headline case: IP-KVM USB device inserted ≤ proximity_seconds
-    before a logon. That's the IP-KVM-precedes-logon contradiction
-    pattern (insider-threat / DPRK IT-worker tells).
-
-    Args:
-      hypothesis_id: the agent's current hypothesis ID, threaded
-        through so audit can correlate this call back to the
-        hypothesis being tested.
-      usb_events: list of dicts with at least 'ts' and 'is_ip_kvm'.
-      logon_events: list of dicts with at least 'ts'.
-      proximity_seconds: max gap to count as proximity (default 600s).
-
-    Returns:
-      dict with hypothesis_id, event counts, list of contradictions
-      (each with status='UNRESOLVED' — never auto-resolved), and
-      clean_correlations count.
-    """
     usb_events = usb_events or []
     logon_events = logon_events or []
     flags = []
@@ -154,38 +88,13 @@ def correlate_events(
     }
 
 
-# ─── correlate_timeline ───────────────────────────────────────────────────
 
 def correlate_timeline(
     events: list[dict],
     rules: list[dict] | None = None,
     window_seconds: int = 300,
 ) -> dict[str, Any]:
-    """DuckDB-backed n-source timeline correlation.
-
-    Accepts a heterogeneous list of event dicts from disk, memory,
-    network, EVTX, etc. and joins cross-source events that share an
-    actor or target inside window_seconds. Surfaces matches as
-    'correlations' and contradictory matches (different fact, same
-    actor/target) as 'contradictions' with status='UNRESOLVED'.
-
-    This is the function that lets the agent ask 'did event X on disk
-    have a corresponding event on the network within Y seconds?' at
-    MFT scale without writing SQL.
-
-    Args:
-      events: list of dicts. Each dict should have ts (ISO-ish),
-        source (string), and at least one of actor/user, target/path/
-        image, type/event_type.
-      rules: optional list of rule overlays. If None, we load the
-        default rule pack from correlation-rules.yaml.
-      window_seconds: join window (default 300s).
-
-    Returns:
-      dict with normalized_event_count, correlation count,
-      contradictions list, and the DuckDB query stats.
-    """
-    import duckdb  # type: ignore
+    import duckdb
 
     normalized = []
     for e in events:
@@ -227,7 +136,6 @@ def correlate_timeline(
     )
     con.execute("CREATE INDEX ev_ts ON ev(ts)")
 
-    # Cross-source actor or target match inside the time window.
     correlations = con.execute(f"""
         SELECT e1.source AS s1, e1.ts AS ts1, e1.actor AS a1,
                e1.target AS t1, e1.type AS ty1,
@@ -242,9 +150,6 @@ def correlate_timeline(
         LIMIT 1000
     """).fetchall()
 
-    # Contradiction: same actor at overlapping time but different
-    # event type. (e.g. process exit on disk vs same actor still
-    # creating sockets on network.)
     contradictions = []
     seen_pairs: set[tuple] = set()
     for row in correlations:
@@ -263,14 +168,8 @@ def correlate_timeline(
                 "status": "UNRESOLVED",
             })
 
-    # Apply caller-supplied or default rule overlays (operator-tunable
-    # contradiction patterns).
     rules = rules if rules is not None else load_rules().get("rules", [])
     for rule in rules:
-        # Each rule names a pair of source types that should be
-        # mutually exclusive within window_seconds. The rule pack
-        # lives in correlation-rules.yaml; see that file for the
-        # canonical examples.
         src_a = rule.get("source_a")
         src_b = rule.get("source_b")
         if not (src_a and src_b):
@@ -312,33 +211,12 @@ def correlate_timeline(
     }
 
 
-# ─── correlate_download_to_execution ──────────────────────────────────────
 
 def correlate_download_to_execution(
     downloads: list[dict],
     executions: list[dict],
     window_seconds: int = 86400,
 ) -> dict[str, Any]:
-    """Corroborate download events against subsequent execution events.
-
-    Used in phishing→exfil cases: when did the dropper land, and when
-    did it run? If a hypothesis claims 'executable X is malicious',
-    this function looks for a matching download record that names X
-    (or a parent path of X) inside window_seconds before the exec.
-
-    No download record = the agent should revise the hypothesis (it
-    might be a LOLBin call, not a dropper).
-
-    Args:
-      downloads: list of dicts with at least 'ts' and 'path'/'name'.
-      executions: list of dicts with at least 'ts' and 'image'/'path'.
-      window_seconds: how far back to look for a matching download
-        (default 86400s = 24h).
-
-    Returns:
-      dict with execution counts, corroborated (matched) list,
-      uncorroborated (no matching download — agent must revise) list.
-    """
     corroborated = []
     uncorroborated = []
     for ex in executions:
@@ -384,9 +262,6 @@ def correlate_download_to_execution(
         "corroborated": corroborated,
         "uncorroborated": uncorroborated,
         "window_seconds": window_seconds,
-        # The agent uses this to decide whether to revise the
-        # hypothesis. uncorroborated > 0 means at least one claim
-        # 'X is a malicious download' has no download to back it.
         "revision_required": len(uncorroborated) > 0,
     }
 

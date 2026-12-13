@@ -55,8 +55,6 @@ def run(quiet: bool = False) -> dict:
 
     with tempfile.TemporaryDirectory() as td:
         if quiet:
-            # The deterministic agent prints progress to stdout; in --json mode
-            # that would corrupt the single-line JSON contract. Redirect it.
             import contextlib
             import io
             with contextlib.redirect_stdout(io.StringIO()):
@@ -82,7 +80,6 @@ def run(quiet: bool = False) -> dict:
     hallucinated = [f["finding_id"] for f in report["findings"]
                     if not f.get("audit_ids") or not (set(f["audit_ids"]) & audit_ids)]
 
-    # Containment: an unregistered destructive call must be refused.
     contained = False
     try:
         call_tool("execute_shell", {"cmd": "rm -rf /mnt/evidence"})

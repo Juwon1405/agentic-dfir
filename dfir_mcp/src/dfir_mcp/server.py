@@ -1,13 +1,3 @@
-"""dfir-mcp stdio server — speaks JSON-RPC 2.0 per the MCP spec.
-
-Launch from Claude Code with:
-
-    claude mcp add agentic-dfir python3 -m dfir_mcp.server
-
-The server exposes exactly the set of tools registered via @tool. Nothing
-else is reachable. The investigation controller uses the SDK entry point in
-server_stdio.py. This compatibility server uses the same registry.
-"""
 from __future__ import annotations
 
 import json
@@ -67,7 +57,7 @@ def _handle(req: dict) -> None:
             "isError": failed,
         }})
     elif method in ("notifications/initialized", "notifications/cancelled"):
-        pass  # notifications have no id
+        pass
     else:
         _error(req_id, -32601, "method not found")
 

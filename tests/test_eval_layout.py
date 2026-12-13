@@ -1,7 +1,3 @@
-"""Check sample discovery and the evaluation CLI without a model request.
-
-The separate investigation CLI tests cover user-supplied evidence.
-"""
 import json
 import os
 import subprocess
@@ -13,15 +9,12 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-import analyze  # noqa: E402
+import analyze
 
 CASE_ROOT = REPO / "examples" / "case-studies"
 TIERS = ("self-evaluation", "external-evaluation")
 
 
-# --------------------------------------------------------------------------- #
-# Sample folders and expected answers
-# --------------------------------------------------------------------------- #
 
 def test_tier_directories_exist():
     for tier in TIERS:
@@ -34,12 +27,11 @@ def test_every_case_has_readme_and_truth():
     for c in cases:
         assert (c.path / "README.md").is_file(), f"{c.ref} missing README.md"
         assert c.truth_path.is_file(), f"{c.ref} missing truth.json"
-        json.loads(c.truth_path.read_text())  # valid JSON
+        json.loads(c.truth_path.read_text())
 
 
 def test_index_only_folder_names():
     for c in analyze.discover_cases():
-        # folder names are case-NN only (no descriptive suffix)
         assert c.case_id[:5] == "case-" and c.case_id[5:].isdigit(), c.case_id
 
 
@@ -47,7 +39,6 @@ def test_external_numbering_resets():
     ext = sorted(c.case_id for c in analyze.discover_cases()
                  if c.tier == "external-evaluation")
     assert ext == ["case-01", "case-02", "case-03"]
-    # no carryover of the old case-08/09/10 names anywhere
     for name in ("case-08", "case-09", "case-10"):
         assert not (CASE_ROOT / "external-evaluation" / name).exists()
 
@@ -62,9 +53,6 @@ def test_case01_has_bundled_evidence():
     assert (c.evidence_root / "linux").is_dir() or any(c.evidence_root.iterdir())
 
 
-# --------------------------------------------------------------------------- #
-# dynamic discovery (both tiers, no special-casing)
-# --------------------------------------------------------------------------- #
 
 def test_discovery_covers_both_tiers():
     tiers = {c.tier for c in analyze.discover_cases()}
@@ -76,9 +64,6 @@ def test_get_case_unknown_fails():
         analyze.get_case("self-evaluation/case-99")
 
 
-# --------------------------------------------------------------------------- #
-# Sample selection and missing credentials
-# --------------------------------------------------------------------------- #
 
 def _run(args, *, key=False):
     env = dict(os.environ)
@@ -112,31 +97,24 @@ def test_all_samples_requires_key():
 
 
 def test_fail_fast_happens_before_work():
-    # even with a valid case selected, no key -> fail fast, no out/ dir created
     r = _run(["--case", "self-evaluation/case-01"])
     assert r.returncode == 1
     assert "ANTHROPIC_API_KEY is not set" in r.stderr
 
 
 def test_external_without_download_gives_remediation():
-    # key present but external evidence absent -> clear remediation, no API call
     r = _run(["--case", "external-evaluation/case-01"], key=True)
     assert r.returncode == 3
     assert "download" in r.stderr.lower()
     assert "scripts.eval.download cfreds" in r.stderr
 
 
-# --------------------------------------------------------------------------- #
-# the --variant / sample-evidence-realistic runtime concept is gone
-# --------------------------------------------------------------------------- #
 
 def test_no_sample_evidence_realistic_dir():
     assert not (REPO / "examples" / "sample-evidence-realistic").exists()
 
 
 def test_variant_flag_removed_from_public_runners():
-    # The --variant / sample-evidence-realistic runtime concept is gone. Check
-    # the current public entry points (the bench trio) don't reintroduce it.
     for rel in ("scripts/eval/demo.py", "scripts/eval/self.py",
                 "scripts/eval/external.py"):
         text = (REPO / rel).read_text()

@@ -53,12 +53,10 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# resolve_auth_mode lets us label each model line with its credential source
-# (oauth = cheap subscription, api = metered) before the run starts.
 sys.path.insert(0, str(REPO / "dfir_agent" / "src"))
 try:
     from dfir_agent.auth import resolve_auth_mode
-except Exception:  # pragma: no cover
+except Exception:
     def resolve_auth_mode(_model=None):
         return None
 CASE_ROOT = REPO / "examples" / "case-studies"
@@ -66,7 +64,6 @@ EXT = CASE_ROOT / "external-evaluation"
 DATASETS_DIR = REPO / "datasets"
 DEFAULT_MODEL = os.environ.get("DFIR_MODEL", "claude-haiku-4-5-20251001")
 
-# external case ref -> dataset short key (from scripts/eval/datasets.py)
 CASE_TO_SHORT = {
     "external-evaluation/case-01": "cfreds",
     "external-evaluation/case-02": "hadi1",
@@ -99,29 +96,8 @@ def _fmt_int(n) -> str:
 
 
 def _adapt_image_to_evidence_root(image: Path, evidence_root: Path, case_id: str) -> bool:
-    """Turn a raw disk image into the evidence_root tree dfir_mcp reads.
-
-    Disk images are extracted with sleuthkit (tsk_recover) — the standard
-    dead-disk flow. A whole-disk image carries a partition table, so we read it
-    with mmls and run tsk_recover at each filesystem partition's offset; this is
-    robust across image layouts and OS versions.
-
-    Velociraptor (via the collector adapter) is reserved for LIVE collector
-    ZIPs — ``dfir_collector_adapter --source zip`` — which is its native
-    strength. Dead-disk remapping of arbitrary raw images is brittle across
-    releases, so for raw images sleuthkit is the primary extractor.
-    """
     evidence_root.mkdir(parents=True, exist_ok=True)
 
-    # sleuthkit tsk_recover — the primary dead-disk extractor.
-    #
-    # A whole-disk image (SCHARDT.dd, an .E01) has a PARTITION TABLE, so calling
-    # tsk_recover on the raw image fails with "Cannot determine file system
-    # type": there's no filesystem at offset 0, there's an MBR/GPT. The real
-    # forensic flow is: (a) if it's an E01, expose it as raw via ewfmount;
-    # (b) read the partition table with mmls; (c) run tsk_recover at each
-    # filesystem partition's offset. We do exactly that, and also try offset-0
-    # directly in case the image happens to be a bare filesystem.
     from shutil import which
     if not which("tsk_recover"):
         print("    sleuthkit (tsk_recover) not found — install sleuthkit; "
@@ -130,7 +106,6 @@ def _adapt_image_to_evidence_root(image: Path, evidence_root: Path, case_id: str
 
     print(f"    adapting via sleuthkit tsk_recover → {evidence_root}")
 
-    # (a) If this is an EWF/E01, mount it to a raw image first (ewfmount).
     raw_image = image
     ewf_mnt = None
     if image.suffix.lower() in (".e01", ".ex01", ".s01") and which("ewfmount"):
@@ -152,30 +127,26 @@ def _adapt_image_to_evidence_root(image: Path, evidence_root: Path, case_id: str
 
     built = False
     try:
-        # (b) Read the partition table; collect filesystem partition offsets.
         offsets: list[int] = []
         if which("mmls"):
             mm = subprocess.run(["mmls", str(raw_image)],
                                capture_output=True, text=True)
             for line in (mm.stdout or "").splitlines():
-                # mmls rows look like: "002:  000:000  0000002048  ...  NTFS / exFAT (0x07)"
                 parts = line.split()
                 if len(parts) >= 5 and parts[0].rstrip(":").isdigit():
                     low = line.lower()
                     if any(fs in low for fs in
                            ("ntfs", "fat", "ext", "exfat", "hfs", "apfs", "0x07", "0x83")):
                         try:
-                            offsets.append(int(parts[2]))  # starting sector
+                            offsets.append(int(parts[2]))
                         except ValueError:
                             continue
 
-        # (c) Try each partition offset (sectors -> tsk -o takes sectors).
         for off in offsets:
             if _tsk_recover_at(["-o", str(off)]):
                 built = True
                 break
 
-        # Fallback: try the image with no offset (bare filesystem case).
         if not built and _tsk_recover_at([]):
             built = True
 
@@ -201,15 +172,6 @@ def _adapt_image_to_evidence_root(image: Path, evidence_root: Path, case_id: str
 
 
 def prepare(case_ref: str, *, dry_run: bool) -> bool:
-    """One-shot: make this case's evidence_root exist, end to end.
-
-    Idempotent and self-contained — no detour through analyze.py:
-      1. evidence_root already populated   -> reuse, done.
-      2. image already under datasets/      -> skip download.
-         image missing                      -> download it (resumable).
-      4. adapt the image into evidence_root (collector adapter / sleuthkit).
-    Returns True iff evidence_root ends up populated.
-    """
     evidence_root = CASE_ROOT / case_ref / "evidence_root"
     if evidence_root.is_dir() and any(evidence_root.iterdir()):
         print(f"  [{case_ref}] evidence_root present — reusing")
@@ -223,12 +185,6 @@ def prepare(case_ref: str, *, dry_run: bool) -> bool:
     sys.path.insert(0, str(REPO / "scripts"))
     from eval.datasets import DATASETS
     spec = next((v for v in DATASETS.values() if v.get("short") == short), None)
-    # download.py stores under the REGISTRY KEY directory (it runs short ->
-    # key via _resolve_key), not the friendly short. Compute the same path here
-    # so prepare() looks where download() actually wrote, instead of a sibling
-    # directory that never gets created. (This was the 'expected image not found
-    # after download' skip: file landed in datasets/<key>/, we looked in
-    # datasets/<short>/.)
     from eval.download import _resolve_key
     key = _resolve_key(short)
     image = DATASETS_DIR / key / (spec or {}).get("joined_name", f"{short}.img")
@@ -239,7 +195,6 @@ def prepare(case_ref: str, *, dry_run: bool) -> bool:
               f"adapt → {evidence_root}")
         return False
 
-    # download (skips if already present and non-empty).
     if image.exists():
         print(f"  [{case_ref}] image present ({image.name}) — skipping download")
     else:
@@ -247,7 +202,7 @@ def prepare(case_ref: str, *, dry_run: bool) -> bool:
     from eval.download import download as fetch
     try:
         fetch(short, DATASETS_DIR)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"  [{case_ref}] download failed: {e}", file=sys.stderr)
         return False
 
@@ -256,7 +211,6 @@ def prepare(case_ref: str, *, dry_run: bool) -> bool:
               file=sys.stderr)
         return False
 
-    # 4: adapt image -> evidence_root.
     print(f"  [{case_ref}] building evidence_root …")
     ok = _adapt_image_to_evidence_root(image, evidence_root,
                                        case_ref.split("/")[-1])
@@ -270,8 +224,6 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
            "gt_detected": None, "gt_scorable": None, "model_findings": None,
            "tokens_in": None, "tokens_out": None, "error": None, "error_log": None}
 
-    # Unified prep: ensure evidence_root exists (download + adapt as needed)
-    # before any analysis. analyze.py then just reads the prepared tree.
     if not dry_run and not prepare(case_ref, dry_run=False):
         row["error"] = "evidence_root unavailable (prepare failed)"
         print(f"     SKIP: {row['error']}")
@@ -289,16 +241,12 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True)
     if proc.returncode != 0:
         err_lines = (proc.stderr or proc.stdout or "").strip().splitlines()
-        # Strip box-drawing / separator noise so we surface the real message,
-        # not just the border of a framed traceback (e.g. "+-----").
         meaningful = []
         for l in err_lines:
             t = l.strip().strip("+-|=_ ").strip()
             if t:
                 meaningful.append(t)
         row["error"] = " | ".join(meaningful[-3:]) if meaningful else f"exit {proc.returncode}"
-        # Persist the FULL stderr+stdout so a framed traceback is never lost to
-        # the console — lands in out/_failures/*.log (git-ignored).
         log_dir = REPO / "out" / "_failures"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / f"{case_ref.replace('/', '__')}__{model}__{dt.datetime.now():%Y%m%d-%H%M%S}.log"
@@ -321,9 +269,6 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     findings_path = out_dir / "findings.json"
     truth_path = CASE_ROOT / case_ref / "truth.json"
 
-    # Only sample evaluations retry an empty findings list once. Read the
-    # final sample run here. The separate --evidence workflow never retries
-    # solely because the analyst reported no findings.
     try:
         summ = json.loads((out_dir / "summary.json").read_text())
         usage = summ.get("usage", {})
@@ -333,12 +278,10 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     except Exception:
         pass
 
-    # Missing usage prevents us from distinguishing an incomplete run
-    # from a genuine zero score. Exclude this result from the mean.
     if row["tokens_in"] is None and row["tokens_out"] is None:
         row["error"] = "no LLM response (empty token usage — likely rate/usage limit)"
         print(f"     FAILED: {row['error']}")
-        return row  # ok stays False, recall stays None
+        return row
 
     if truth_path.is_file():
         score_cmd = [sys.executable, str(REPO / "scripts" / "eval" / "score.py"),
@@ -430,16 +373,11 @@ def main(argv=None) -> int:
     if args.dry_run:
         return 0
 
-    # external feeds the SAME per-case ledger as self — no separate
-    # EXTERNAL-COMPARISON file. Updates only this run's cases/models in
-    # ledger.json, stamps each, and re-renders SUMMARY.md + MODEL-COMPARISON.md
-    # (self + external in one place). Robust import (derived from REPO, not cwd).
     _eval_dir = str(REPO / "scripts" / "eval")
     if _eval_dir not in sys.path:
         sys.path.insert(0, _eval_dir)
     import _ledger
     _ledger.upsert_run(rows, "external")
-    # Append-only run log (accumulates over time, separate from the ledger).
     from _history import append_run as _append_run
     _append_run("external", rows, args.models)
     print(f"\nResults written:")

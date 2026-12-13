@@ -1,5 +1,3 @@
-"""Synthetic exports for the offline event preview."""
-
 import hashlib
 import json
 

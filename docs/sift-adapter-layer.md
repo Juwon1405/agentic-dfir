@@ -1,9 +1,6 @@
 # External tool adapters
 
-Native parsers work directly on collected artifacts. For a memory image,
-a timeline database or a signature scan, you can also use Volatility 3,
-Plaso, YARA and Eric Zimmerman's tools. Each adapter accepts typed arguments
-through the same MCP server as the native parsers.
+Version 3.1.0 includes 35 external adapters. Use them for memory images, timeline databases, signature scans, decoded Windows artifacts, saved packet captures and raw disk images. The [native catalog](./mcp-function-catalog.md) lists formats handled directly by Python.
 
 ## Why the adapter layer exists
 
@@ -20,9 +17,9 @@ record the coverage gap.
 
 ---
 
-## What's exposed (25 adapters)
+## What's exposed (35 adapters)
 
-The layer was added in v0.5.0. Every adapter carries the `sift_` prefix, so `list_tools()` separates the two layers by name. Counts per tool family, as registered:
+The registry contains 29 entries prefixed `sift_`, including the four disk tools, and six prefixed `pcap_`. The prefixes are part of the API.
 
 | Tool family | Source | Adapters |
 |---|---|:---:|
@@ -30,7 +27,9 @@ The layer was added in v0.5.0. Every adapter carries the `sift_` prefix, so `lis
 | **Eric Zimmerman tools** | [EricZimmerman](https://ericzimmerman.github.io/) — MFTECmd 2, EvtxECmd 2, PECmd 2, RECmd 2, AmcacheParser 1 | 9 |
 | **YARA** | [VirusTotal/yara](https://github.com/VirusTotal/yara) | 2 |
 | **Plaso** | [log2timeline/plaso](https://github.com/log2timeline/plaso) | 2 |
-| **Total external adapters** | | **25** |
+| **The Sleuth Kit** | [Disk images](./offline-adapters.md) | 4 |
+| **Capture metadata and packets** | [capinfos and TShark](./offline-adapters.md) | 6 |
+| **Total external adapters** | | **35** |
 
 ### Volatility 3 (12 adapters)
 
@@ -89,9 +88,28 @@ Plaso is the one family that needs a persistent derived artifact. `sift_plaso_lo
 
 ---
 
+### Disk images and saved packets
+
+| Tool | Executable | Result |
+|---|---|---|
+| `sift_tsk_partition_table` | mmls | Partition table lines |
+| `sift_tsk_fs_stat` | fsstat | Filesystem report lines |
+| `sift_tsk_fls_list` | fls | Root directory entries |
+| `sift_tsk_icat_extract` | icat | Stream digest, byte count and a base64 preview |
+| `pcap_capture_info` | capinfos | Capture metadata |
+| `pcap_conversations` | TShark | TCP and UDP conversation statistics |
+| `pcap_protocol_hierarchy` | TShark | Protocol hierarchy |
+| `pcap_dns_queries` | TShark | DNS query names and types |
+| `pcap_http_requests` | TShark | HTTP request fields |
+| `pcap_tls_handshakes` | TShark | Handshake fields and server names when present |
+
+Read [Offline packet and disk analysis](./offline-adapters.md) before selecting a sector offset or interpreting a preview. The input digest is omitted above 128 MiB. A child has a 30-second deadline. Its stdout limit is 1 MiB for text or 16 MiB for inode data. These tools use a saved input file and never initiate a capture.
+
 ## How each adapter resolves its binary
 
-Every adapter resolves its binary through `_which()` in `_common.py`, which follows this order:
+The disk and capture tools in `_offline.py` look up trusted executables in absolute PATH directories outside the evidence root. They require a POSIX host with `/dev/fd` and return `tool_not_found` if the executable is unavailable. They do not use the overrides below.
+
+The other families use `_which()` in `sift_adapters/_common.py` in this order.
 
 1. **Environment variable override** — e.g. `DFIR_VOLATILITY3_BIN=/opt/volatility3/vol.py` — but only when it points at an executable file. A stale or wrong override is ignored with a warning on stderr and resolution falls through, so a leftover `DFIR_*_BIN` never hides a working binary on PATH.
 2. **`shutil.which()` lookup on PATH.**
@@ -115,14 +133,13 @@ Choose the setup that fits the host.
 
 - **Installed tools.** Verify binary discovery before starting a case.
 - **Custom locations.** Set the environment variable for each binary.
-- **Native parsers only.** A call that needs an unavailable binary raises
-  `SiftToolNotFoundError`. A native parser may cover part of the same data.
+- **Native parsers only.** Check the missing-program result for the relevant family. A native parser may cover part of the same data.
 
 ---
 
 ## Requirements for new adapters
 
-Apply the following checks to each adapter in `sift_adapters/`.
+The following conventions apply to the original families in `sift_adapters/`. The [offline adapters](./offline-adapters.md) have separate result fields, limits and error handling.
 
 ### 1. Read-only EVIDENCE_ROOT enforcement
 
@@ -130,7 +147,7 @@ Input paths flow through `safe_evidence_input()` (which delegates to the parent 
 
 ### 2. SHA-256 audit-chain compatibility
 
-Every adapter returns:
+A file-based adapter can include the following metadata when it generates CSV output.
 
 ```python
 {
@@ -143,15 +160,15 @@ Every adapter returns:
 }
 ```
 
-These hashes plug straight into dfir_audit's chain, so downstream evidence integrity is provable across both layers without changing the ledger.
+The audit chain records call results. Preserve acquisition hashes separately and verify which inputs and outputs each reported digest covers.
 
 ### 3. Subprocess timeout by default
 
 All `run_tool()` calls have a hard timeout. Defaults, from the module constants: 10 min for the small tools (`DEFAULT_TIMEOUT_SECONDS` 600, PECmd, AmcacheParser), 15 min for RECmd, 20 min for Volatility, 30 min for MFTECmd, EvtxECmd directories and YARA directory scans, 1 hour for psort, and 6 hours for log2timeline. `sift_plaso_log2timeline` exposes `timeout_seconds` in its schema so a run can override the default. Commands are passed as argument lists, never as shell strings, so there is no shell interpolation.
 
-### 4. Structured output, not raw stdout
+### 4. Structured output
 
-Tool stdout/CSV is parsed into Python dicts before reaching the LLM. The agent never sees raw shell output. This is critical because filenames in evidence may contain attacker-controlled text — feeding raw stdout to the LLM is a prompt-injection vector.
+Return typed records. Treat filenames, message fragments and tool reports as untrusted evidence even after parsing.
 
 ### 5. Graceful degradation
 
@@ -174,7 +191,7 @@ python3 -c "from dfir_mcp import list_tools; print(len(list_tools()))"
 # Adapter tests: registration, no collision with native names, schema
 # validity, path-traversal and null-byte blocking, Plaso derived-root
 # placement, clean missing-binary error, and the registered tool counts
-python3 -m pytest tests/test_sift_adapters.py -q
+python3 -m pytest tests/test_sift_adapters.py tests/test_offline_adapters.py -q
 
 # Full surface: exact positive set, forbidden names absent, unregistered call
 # raises, advertised schema enforced
@@ -187,17 +204,12 @@ python3 -m pytest tests/test_mcp_surface.py tests/test_mcp_bypass.py -q
 
 ## What this does NOT change
 
-- The native pure-Python forensic functions are **untouched**. They remain the fresh-clone path.
-- The negative surface (`execute_shell`, `write_file`, `mount`, `umount`, `eval`, etc.) is **unchanged**. No destructive primitive was added — `tests/test_mcp_bypass.py` asserts the same forbidden set for both layers.
-- dfir_corr contradiction triggers, the dfir_audit hash chain, and the senior-analyst playbook all work identically — they consume tool outputs by structure, not by which layer produced them.
-- MITRE ATT&CK coverage is **deepened**, not broadened: the adapters add depth to tactics the native functions already cover rather than new tactics. See [Platform support](./platform-support.md#mitre-attck-coverage--broad-enterprise-tactic-coverage).
-
----
+All adapters share the typed registry. It excludes arbitrary commands, general writes and mount operations. Keep evidence on a read-only mount and isolate external programs when processing untrusted inputs. Tests exercise the registered names and path restrictions.
 
 ## See also
 
 - [Architecture](./architecture.md) — the read-only MCP boundary in detail
-- [MCP function catalog](./mcp-function-catalog.md) — every native function with artifact, MITRE mapping and references
+- [MCP function catalog](./mcp-function-catalog.md) — native formats and selected technique mappings
 - [Platform support](./platform-support.md) — analysis-target matrix and functions by platform
 - [Linux setup](./running-on-sift.md) covers installation and binary discovery.
 - [FAQ — How is this different from "just give the LLM bash"?](./faq.md#how-is-this-different-from-just-give-the-llm-bash) — the rationale for wrapping tools behind typed adapters

@@ -4,7 +4,7 @@ Start with a prepared, read-only directory. Keep the originals, acquisition
 hashes and collection notes separately. The operator controls what goes into
 the directory. Use a copy with only the records you are allowed to process.
 
-Check that `python3 analyze.py --version` prints `Agentic-DFIR 3.0.0`.
+Check that `python3 analyze.py --version` prints `Agentic-DFIR 3.1.0`.
 For scripts built around earlier versions, see the [migration guide](./migration-v3.md).
 
 ## Check the input on this machine
@@ -22,12 +22,14 @@ python3 analyze.py --evidence "$EXAMPLE/evidence" --case-id EXAMPLE \
 ```
 
 Expect one file in the inventory. The local JSON response includes
-`mode` set to `preflight` and `agent_version` set to `3.0.0`.
+`mode` set to `preflight` and `agent_version` set to `3.1.0`.
 Preflight creates no result directory. It checks for readable regular files,
 rejects symbolic links and blocks output paths inside the collection. It lists up to 200 relative paths.
 It cannot verify mount permissions, artifact completeness or parser coverage.
-`metadata_sha256` covers names, sizes, modification times, devices and inodes.
+`metadata_sha256` covers names, sizes, modification and status change times, devices and inodes.
 Use an acquisition hash to check file contents.
+
+`suggested_tools` counts filename matches across the collection, even when the preview stops at 200 paths. Both model sessions receive these hints. They do not verify file formats or install programs. Use [collection analysis](./collection-analysis.md) to narrow the search.
 
 To inspect the synthetic record locally, after installing the packages, run:
 
@@ -56,6 +58,14 @@ forces `include_event=false` and excludes empty matches from citations.
 A preview can still expose selected fields. A single line check has
 `complete=false` even when the digest matches. Inspect the source type and
 the scope of the scan before interpreting a match or a gap.
+
+The investigation controller converts values that start with the evidence directory to relative paths before forwarding results. It removes binary previews from `sift_tsk_icat_extract`. Other returned fields can contain sensitive data. Review the collection and model destination before enabling live analysis.
+
+## How review handles duplicate evidence
+
+For a supporting verdict the reviewer must cite at least one full file SHA-256 absent from the analyst's cited file hashes. Both sessions must have a full digest. A copy, renamed file, missing digest or prefix-only scan cannot satisfy the check alone. Such a claim remains `insufficient`. The `source_comparison` field distinguishes `same_content`, `different_content` and `unverified`. Different hashes cannot establish independence. Two exports may describe one event.
+
+The summary reports `partial_calls`, `tools_with_results` and a digest of each session's tool declarations. A changed catalog stops review. Inspect `calls.jsonl` for the `partial` flag when paging, clipping or missing coverage affects a tool result. A partial response cannot establish absence.
 
 ## Choose the review mode
 

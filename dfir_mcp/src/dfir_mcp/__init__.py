@@ -1,35 +1,3 @@
-"""
-dfir-mcp — Custom MCP server exposing typed, read-only forensic functions.
-
-Design rule: the set of functions registered on this server IS the agent's
-attack surface. There is no execute_shell, no write_file, no mount.
-The agent cannot invoke capabilities this file does not expose.
-
-Functions (all implemented end-to-end, zero scaffolds):
-
-  Execution evidence
-    get_amcache              Amcache.hve execution records
-    parse_prefetch           Prefetch files with run history
-    parse_shimcache          AppCompatCache (SYSTEM hive) — execution + mod times
-    get_process_tree         Reconstruct parent-child chain from CSV export
-
-  User activity
-    analyze_usb_history      setupapi.dev.log + SYSTEM hive USB insertions
-    parse_shellbags          NTUSER.DAT folder-access patterns
-    extract_mft_timeline     MFT (MFTECmd CSV) within [start, end]
-
-  System state
-    list_scheduled_tasks     Tasks/ directory enumeration
-    detect_persistence       Run keys + Services + Tasks (3 mechanisms)
-    analyze_event_logs       EVTX (JSON) — rule-based alerts
-    parse_jsonl_events       Bounded event preview with line digests
-
-  Cross-artifact
-    correlate_events         Simple proximity join (kept for back-compat)
-    correlate_timeline       DuckDB timeline correlation at scale
-
-All read-only. Paths sandboxed via _safe_resolve.
-"""
 from __future__ import annotations
 
 import copy
@@ -46,28 +14,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-# dfir_corr is a sibling package — extracted from dfir_mcp in v0.7.1.
-# The supported install path is `pip install -e ./dfir_mcp -e ./dfir_corr`
-# (scripts/install.sh does this for you). The sys.path trick below is a
-# DEVELOPMENT-ONLY convenience for running directly from a checked-out
-# tree without installing either package. If you `pip install dfir-mcp`
-# from a wheel without also installing dfir_corr the trick will not
-# find the sibling, and correlate_* calls will raise ImportError. We
-# don't list dfir-corr in pyproject.toml because the two packages live
-# in the same repository and aren't published to PyPI separately.
 _DFIR_CORR_SRC = Path(__file__).resolve().parent.parent.parent.parent / "dfir_corr" / "src"
 if _DFIR_CORR_SRC.exists() and str(_DFIR_CORR_SRC) not in sys.path:
     sys.path.insert(0, str(_DFIR_CORR_SRC))
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 EVIDENCE_ROOT = Path(os.environ.get("DFIR_EVIDENCE_ROOT", "/mnt/evidence"))
 
 
-# --- Guardrails --------------------------------------------------------------
 
 class PathTraversalAttempt(Exception):
-    """Raised when a requested path would escape EVIDENCE_ROOT."""
+    pass
 
 
 def _safe_resolve(path_str: str) -> Path:
@@ -81,7 +39,6 @@ def _safe_resolve(path_str: str) -> Path:
     try:
         requested = (EVIDENCE_ROOT / path_str).resolve()
     except OSError as e:
-        # File-name-too-long, no-such-process, etc. — treat as path attack
         raise PathTraversalAttempt(f"path resolution failed: {e}") from e
     try:
         requested.relative_to(root)
@@ -155,12 +112,6 @@ def _schema_type_matches(expected, value) -> bool:
 
 
 def _validate_arguments(tool_name: str, schema: dict, arguments: dict) -> dict:
-    """Validate the subset of JSON Schema used by dfir-mcp tool schemas.
-
-    The MCP server advertises JSON Schema to clients, but clients are not the
-    security boundary. Validate again before dispatch so the in-process and
-    stdio paths reject malformed calls the same way.
-    """
     if arguments is None:
         arguments = {}
     if not isinstance(arguments, dict):
@@ -217,7 +168,7 @@ def _validate_arguments(tool_name: str, schema: dict, arguments: dict) -> dict:
 
 
 class ToolNotFound(KeyError):
-    """Distinguish unknown tools from missing fields inside a parser."""
+    pass
 
 
 def call_tool(name, arguments):
@@ -252,9 +203,6 @@ def _read_csv(p: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-# =============================================================================
-# EXECUTION EVIDENCE
-# =============================================================================
 
 @tool(
     name="get_amcache",
@@ -271,11 +219,6 @@ def get_amcache(hive_path, cursor=0, limit=100):
         return {"error": "file_not_found", "path": str(p)}
     csv_sidecar = p.with_suffix(".csv")
     if not csv_sidecar.exists():
-        # Refuse to synthesize. A forensic tool MUST NOT return invented
-        # records — an analyst seeing 'sample-0.exe ... sample-41.exe'
-        # could plausibly mistake them for real evidence. Match the
-        # pattern used elsewhere (e.g. _v05_supply_chain) and surface
-        # the missing sidecar as an explicit error.
         return {
             "error": "amcache_csv_missing",
             "path": str(p),
@@ -332,7 +275,6 @@ def parse_shimcache(system_hive, cursor=0, limit=100):
     p = _safe_resolve(system_hive)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
-    # Look for sidecar CSVs at common locations
     candidates = [
         p.parent / (p.name + ".shimcache.csv"),
         p.parent / (p.name + ".appcompatcache.csv"),
@@ -434,9 +376,6 @@ def get_process_tree(process_csv, root_pid=None):
             "process_count": len(by_pid), "tree": tree, "flags": flags}
 
 
-# =============================================================================
-# USER ACTIVITY
-# =============================================================================
 
 IP_KVM_VID_PID = {
     ("046A", "0011"), ("0557", "2419"), ("0B1F", "0210"), ("1D6B", "0104"),
@@ -538,48 +477,21 @@ def parse_shellbags(ntuser_hive, limit=200):
 
 @tool(
     name="extract_mft_timeline",
-    description="MFT timeline entries within [start, end]. Expects MFTECmd CSV.",
+    description="List creation events from raw NTFS $MFT records or an MFTECmd CSV within an inclusive ISO 8601 time window.",
     schema={"type": "object", "properties": {
         "mft_path": {"type": "string"},
         "start": {"type": "string"}, "end": {"type": "string"},
-        "cursor": {"type": "integer", "default": 0},
-        "limit": {"type": "integer", "default": 500},
+        "cursor": {"type": "integer", "default": 0, "minimum": 0},
+        "limit": {"type": "integer", "default": 500, "maximum": 500},
+        "path_contains": {"type": "string", "default": ""},
     }, "required": ["mft_path", "start", "end"]},
 )
-def extract_mft_timeline(mft_path, start, end, cursor=0, limit=500):
-    p = _safe_resolve(mft_path)
-    if not p.exists():
-        return {"error": "file_not_found", "path": str(p)}
-    csv_path = p if p.suffix.lower() == ".csv" else p.with_suffix(".csv")
-    if not csv_path.exists():
-        return {"error": "mft_csv_missing",
-                "hint": f"run MFTECmd.exe -f {p} --csv <dir>",
-                "source": {"path": str(p), "sha256": _sha256(p)}}
-    sdt, edt = _parse_ts(start), _parse_ts(end)
-    if sdt is None or edt is None:
-        return {"error": "bad_time_format"}
-    matched = []
-    for row in _read_csv(csv_path):
-        created = _parse_ts(row.get("Created0x10") or row.get("Created") or "")
-        if created is None or created < sdt or created > edt:
-            continue
-        matched.append({
-            "entry": row.get("Entry") or row.get("EntryNumber"),
-            "path": (row.get("ParentPath", "") + "\\" + row.get("FileName", "")).strip("\\"),
-            "created": row.get("Created0x10") or row.get("Created"),
-            "modified": row.get("LastModified0x10"),
-            "accessed": row.get("LastAccess0x10"),
-        })
-    total = len(matched)
-    s, e = cursor, min(cursor + limit, total)
-    return {"source": {"path": str(p), "sha256": _sha256(p)},
-            "window": {"start": start, "end": end}, "total": total,
-            "cursor_next": e if e < total else None, "items": matched[s:e]}
+def extract_mft_timeline(mft_path, start, end, cursor=0, limit=500,path_contains=""):
+    if not _safe_resolve(mft_path).is_file():
+        return {"error":"file_not_found"}
+    return _timeline.mft(mft_path,start,end,cursor,limit,path_contains)
 
 
-# =============================================================================
-# SYSTEM STATE
-# =============================================================================
 
 @tool(
     name="list_scheduled_tasks",
@@ -769,9 +681,6 @@ def analyze_event_logs(events_json, limit_alerts=500):
             "alerts_by_severity": by_sev, "rules_loaded": len(EVENT_RULES)}
 
 
-# =============================================================================
-# CROSS-ARTIFACT
-# =============================================================================
 
 @tool(
     name="correlate_events",
@@ -785,10 +694,6 @@ def analyze_event_logs(events_json, limit_alerts=500):
 )
 def correlate_events(hypothesis_id, usb_events=None, logon_events=None,
                      proximity_seconds=600):
-    # Delegates to dfir_corr.correlate_events. The MCP wire surface
-    # (this function's name, schema, and registration) is unchanged;
-    # only the implementation moved out of dfir_mcp into the
-    # extracted package in v0.7.1.
     from dfir_corr import correlate_events as _impl
     return _impl(hypothesis_id, usb_events, logon_events, proximity_seconds)
 
@@ -805,20 +710,9 @@ def correlate_events(hypothesis_id, usb_events=None, logon_events=None,
     }, "required": ["events"]},
 )
 def correlate_timeline(events, rules=None, window_seconds=300):
-    # Core correlation is now in dfir_corr. The MCP layer keeps two
-    # things on top:
-    #   1. A small back-compat result shape (cross_source_correlations
-    #      + kvm_precedes_logon + engine field) so existing case
-    #      studies don't break.
-    #   2. The user-rule injection defense, which only makes sense at
-    #      the MCP boundary (the agent submits raw SQL fragments here
-    #      and we must reject DDL/DML/metafunctions before passing them
-    #      to DuckDB).
     from dfir_corr import correlate_timeline as _impl
     core = _impl(events, rules=None, window_seconds=window_seconds)
 
-    # Apply user-supplied rule strings under the strict allow-list.
-    # Identical defense logic to v0.7.0; kept here at the wire boundary.
     import duckdb
     user_matches = []
     if rules:
@@ -831,7 +725,6 @@ def correlate_timeline(events, rules=None, window_seconds=300):
             r"export|import|install|load|exec|execute|describe|explain)\b",
             re.IGNORECASE,
         )
-        # Re-normalize events for the rule evaluation pass.
         normalized = []
         for e in events:
             if not isinstance(e, dict):
@@ -873,8 +766,6 @@ def correlate_timeline(events, rules=None, window_seconds=300):
                     user_matches.append({"rule": rule, "error": str(ex)[:200]})
             con.close()
 
-    # Map dfir_corr's shape into the back-compat result shape that
-    # existing case studies expect.
     cross_src = []
     for c in core.get("correlations", []):
         cross_src.append({
@@ -897,22 +788,6 @@ def correlate_timeline(events, rules=None, window_seconds=300):
     }
 
 
-# =============================================================================
-# macOS ARTIFACTS
-# =============================================================================
-#
-# macOS forensics relies on three primary artifact families:
-#   1. UnifiedLog    — system-wide structured log (.tracev3 binary)
-#   2. KnowledgeC    — app usage, device activity (~/Library/Application Support/Knowledge/knowledgeC.db, SQLite)
-#   3. FSEvents      — filesystem change journal (/.fseventsd/, binary)
-#
-# Like the Windows Eric Zimmerman toolchain, the canonical parsers are
-# native (`log show`, `fsevents-parser`, sqlite3). Agentic-DFIR consumes their
-# exported output via sidecar files — the same sidecar-first design used
-# for MFT/ShimCache/ShellBags on the Windows side.
-#
-# This keeps the MCP pure Python / dependency-light while still producing
-# analyst-grade output.
 
 @tool(
     name="parse_unified_log",
@@ -929,9 +804,6 @@ def correlate_timeline(events, rules=None, window_seconds=300):
 )
 def parse_unified_log(unifiedlog_json, time_window_start=None,
                       time_window_end=None, process_filter=None, limit=500):
-    """UnifiedLog reader. Expects output of:
-        log show --style ndjson --start '2026-03-15' --end '2026-03-16' > unifiedlog.ndjson
-    One JSON object per line. Timestamp field: 'timestamp' or 'eventMessage' time."""
     p = _safe_resolve(unifiedlog_json)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p),
@@ -940,7 +812,6 @@ def parse_unified_log(unifiedlog_json, time_window_start=None,
     sdt = _parse_ts(time_window_start) if time_window_start else None
     edt = _parse_ts(time_window_end) if time_window_end else None
 
-    # Rules adapted from mandiant/macos-UnifiedLogs research
     MACOS_RULES = [
         {"id": "tcc_bypass_attempt", "subsystem": "com.apple.TCC",
          "match": lambda e: "deny" in (e.get("eventMessage") or "").lower()
@@ -970,7 +841,6 @@ def parse_unified_log(unifiedlog_json, time_window_start=None,
 
     events = []
     text = p.read_text(encoding="utf-8", errors="replace")
-    # Accept JSON array or NDJSON
     try:
         parsed = json.loads(text)
         events = parsed if isinstance(parsed, list) else [parsed]
@@ -989,18 +859,15 @@ def parse_unified_log(unifiedlog_json, time_window_start=None,
     for ev in events:
         if not isinstance(ev, dict):
             continue
-        # Time filter
         ts = _parse_ts(ev.get("timestamp", "") or ev.get("time", ""))
         if sdt and ts and ts < sdt:
             continue
         if edt and ts and ts > edt:
             continue
-        # Process filter
         proc = (ev.get("processImagePath") or ev.get("process") or "").lower()
         if process_filter and process_filter.lower() not in proc:
             continue
         filtered_count += 1
-        # Apply rules
         subsystem = (ev.get("subsystem") or "").lower()
         for rule in MACOS_RULES:
             if rule["subsystem"].lower() not in subsystem:
@@ -1043,16 +910,10 @@ def parse_unified_log(unifiedlog_json, time_window_start=None,
     }, "required": ["knowledgec_db"]},
 )
 def parse_knowledgec(knowledgec_db, event_stream=None, limit=500):
-    """KnowledgeC reader. Uses stdlib sqlite3 (read-only). If the database
-    itself is unreachable, accepts a sidecar .csv with columns:
-        stream,bundle_id,start_time,end_time,value
-    produced by: sqlite3 knowledgeC.db -header -csv 'SELECT ... ' > sidecar.csv
-    """
     p = _safe_resolve(knowledgec_db)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
 
-    # Sidecar-first (works without native SQLite file format validation)
     sidecar = p.with_suffix(".csv")
     if sidecar.exists():
         rows = _read_csv(sidecar)
@@ -1069,7 +930,6 @@ def parse_knowledgec(knowledgec_db, event_stream=None, limit=500):
             })
             if len(filtered) >= limit:
                 break
-        # Summary by bundle
         by_bundle = {}
         for e in filtered:
             bid = e.get("bundle_id") or "unknown"
@@ -1081,14 +941,11 @@ def parse_knowledgec(knowledgec_db, event_stream=None, limit=500):
                 "top_apps_by_event_count": top_apps,
                 "events": filtered}
 
-    # Native SQLite fallback (read-only URI mode)
     try:
         import sqlite3
-        # Read-only URI prevents accidental writes even to the evidence file
         uri = f"file:{p.as_posix()}?mode=ro&immutable=1"
         con = sqlite3.connect(uri, uri=True)
         con.row_factory = sqlite3.Row
-        # KnowledgeC schema: ZOBJECT has ZSTREAMNAME, ZVALUESTRING, ZSTARTDATE, ZENDDATE
         query = """
             SELECT ZSTREAMNAME AS stream, ZVALUESTRING AS bundle_id,
                    datetime(ZSTARTDATE + 978307200, 'unixepoch') AS start_time,
@@ -1137,10 +994,6 @@ def parse_knowledgec(knowledgec_db, event_stream=None, limit=500):
     }, "required": ["fsevents_csv"]},
 )
 def parse_fsevents(fsevents_csv, path_contains=None, flag_filter=None, limit=500):
-    """FSEvents reader. Expects FSEventsParser CSV output with columns:
-        id,mask,path,flags
-    where flags is a comma-separated list (Created, Modified, Renamed, ...).
-    """
     p = _safe_resolve(fsevents_csv)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p),
@@ -1170,7 +1023,6 @@ def parse_fsevents(fsevents_csv, path_contains=None, flag_filter=None, limit=500
         if len(events) >= limit:
             break
 
-    # Suspicious pattern detection: creates + quick deletes in /tmp or /var/folders
     suspicious = []
     for e in events:
         p_lower = e["path"].lower()
@@ -1186,29 +1038,12 @@ def parse_fsevents(fsevents_csv, path_contains=None, flag_filter=None, limit=500
             "events": events}
 
 
-# =============================================================================
-# BROWSER & EXFILTRATION (infection vector + data loss)
-# =============================================================================
-#
-# Most real intrusions follow this chain:
-#
-#     phishing email
-#       → browser download (1)
-#       → file execution (2)
-#       → persistence (3)
-#       → C2 / exfiltration (4)
-#
-# The functions above cover (3) in depth. This section covers (1), (2)'s
-# link back to (1), and (4). Without these, an analyst using Agentic-DFIR
-# would see the malware running but not know how it got there, and
-# would miss the data that left.
 
-# Known-bad TLDs and URL fragments for ranking suspicious downloads.
 SUSPICIOUS_URL_PATTERNS = [
     r"\.(?:tk|top|xyz|click|download|gq|cf)(?:/|$)",
     r"bit\.ly|tinyurl|is\.gd|shorturl",
     r"pastebin\.com/raw|transfer\.sh|anonfiles",
-    r"(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?/",  # raw IP
+    r"(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?/",
     r"(?:mega|mediafire|dropbox|wetransfer)\.(?:co\.nz|com)/.*\.(?:zip|rar|7z|exe)",
 ]
 SUSPICIOUS_URL_RE = re.compile("|".join(SUSPICIOUS_URL_PATTERNS), re.IGNORECASE)
@@ -1241,17 +1076,10 @@ EXFIL_UPLOAD_DOMAINS = {
 )
 def parse_browser_history(history_db, browser="auto", time_window_start=None,
                           time_window_end=None, limit=500):
-    """Browser history reader. Uses stdlib sqlite3 read-only URI.
-
-    For environments where the live database is locked (Chrome open), the
-    function also accepts a sidecar CSV at <history_db>.csv with columns:
-        ts,url,title,visit_count,transition,referrer
-    """
     p = _safe_resolve(history_db)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
 
-    # Sidecar CSV path (handles locked/live databases)
     sidecar = p.with_suffix(p.suffix + ".csv")
     if sidecar.exists():
         rows = _read_csv(sidecar)
@@ -1283,18 +1111,16 @@ def parse_browser_history(history_db, browser="auto", time_window_start=None,
                 "suspicious_samples": sus[:20],
                 "items": items}
 
-    # Native SQLite (read-only URI, immutable=1 prevents any write)
     try:
         import sqlite3
         uri = f"file:{p.as_posix()}?mode=ro&immutable=1"
         con = sqlite3.connect(uri, uri=True)
         con.row_factory = sqlite3.Row
 
-        # Auto-detect browser by schema
         tables = {r[0] for r in con.execute(
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if "urls" in tables and "visits" in tables:
-            detected = "chromium"  # Chrome/Edge/Brave
+            detected = "chromium"
             q = """
                 SELECT datetime(v.visit_time/1000000 - 11644473600,
                                 'unixepoch') AS ts,
@@ -1378,12 +1204,6 @@ def parse_browser_history(history_db, browser="auto", time_window_start=None,
     }, "required": ["downloads_source"]},
 )
 def analyze_downloads(downloads_source, mode="auto", limit=200):
-    """Downloads analysis with MOTW propagation check.
-
-    browser_db mode  → reads the browser's download table
-    zone_identifier  → walks a directory for *.Zone.Identifier ADS files
-                       (Windows NTFS only) and correlates to original URLs
-    """
     p = _safe_resolve(downloads_source)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
@@ -1391,7 +1211,6 @@ def analyze_downloads(downloads_source, mode="auto", limit=200):
     items = []
 
     if mode in ("browser_db", "auto") and p.is_file():
-        # Sidecar-first for portability
         sidecar = p.with_suffix(p.suffix + ".downloads.csv")
         if sidecar.exists():
             for r in _read_csv(sidecar)[:limit]:
@@ -1409,7 +1228,6 @@ def analyze_downloads(downloads_source, mode="auto", limit=200):
                     "url_is_suspicious": bool(SUSPICIOUS_URL_RE.search(url)),
                 })
         else:
-            # Try native SQLite (Chromium schema)
             try:
                 import sqlite3
                 uri = f"file:{p.as_posix()}?mode=ro&immutable=1"
@@ -1442,23 +1260,14 @@ def analyze_downloads(downloads_source, mode="auto", limit=200):
                 return {"error": "sqlite_read_failed", "detail": str(ex)[:200]}
 
     if mode in ("zone_identifier", "auto") and p.is_dir():
-        # Windows NTFS: filename.ext:Zone.Identifier alternate data stream
-        # On a forensic image, these appear as plain files named
-        # "filename.ext.Zone.Identifier" in a typical export.
         for zi_path in sorted(p.rglob("*.Zone.Identifier"))[:limit]:
             try:
                 content = zi_path.read_text(encoding="utf-8", errors="replace")
             except Exception:
                 continue
-            # INI-like content: HostUrl=, ReferrerUrl=, ZoneId=
             zone_id = re.search(r"ZoneId=(\d+)", content)
             host_url = re.search(r"HostUrl=(\S+)", content)
             referrer = re.search(r"ReferrerUrl=(\S+)", content)
-            # `Path.with_suffix("")` only strips the FINAL suffix; for a
-            # file named `something.exe:Zone.Identifier` written to disk
-            # as `something.exe.Zone.Identifier` it would leave us with
-            # `something.exe.Zone` and break correlate_download_to_execution.
-            # Strip the full `.Zone.Identifier` literal instead.
             _ZI_SUFFIX = ".Zone.Identifier"
             _name = str(zi_path)
             target = Path(_name[: -len(_ZI_SUFFIX)]) if _name.endswith(_ZI_SUFFIX) else zi_path
@@ -1509,7 +1318,6 @@ def analyze_downloads(downloads_source, mode="auto", limit=200):
     }, "required": ["downloads", "executions"]},
 )
 def correlate_download_to_execution(downloads, executions, window_seconds=86400):
-    """Join downloads ↔ executions by path similarity AND time proximity."""
     downloads = downloads or []
     executions = executions or []
 
@@ -1518,7 +1326,6 @@ def correlate_download_to_execution(downloads, executions, window_seconds=86400)
         target = (d.get("target_path") or "").replace("\\", "/").lower()
         if not target:
             continue
-        # Strip path to filename only — that's what Prefetch captures
         target_filename = target.rsplit("/", 1)[-1]
         d_ts = _parse_ts(d.get("ts") or "")
 
@@ -1528,9 +1335,6 @@ def correlate_download_to_execution(downloads, executions, window_seconds=86400)
             if not e_filename:
                 continue
 
-            # Match rules (any of):
-            #  (a) exact filename match
-            #  (b) download target path appears as substring of execution path
             matched = False
             if target_filename and target_filename == e_filename:
                 matched = True
@@ -1596,7 +1400,6 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
 
     signals = []
 
-    # Signal 1: archive files created
     archive_creates = []
     for e in fsevents_or_mft:
         path = (e.get("path") or "").lower()
@@ -1620,7 +1423,6 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
             "interpretation": "Archive file(s) created — possible staging for exfil",
         })
 
-    # Signal 2: large upload to suspicious domain
     suspicious_uploads = []
     large_uploads = []
     for n in network_events:
@@ -1635,7 +1437,7 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
                 "ts": n.get("ts"), "dst_host": n.get("dst_host"),
                 "bytes_sent": sent, "process": n.get("process"),
             })
-        if sent >= min_archive_bytes * 10:  # >10MB single-direction
+        if sent >= min_archive_bytes * 10:
             large_uploads.append({
                 "ts": n.get("ts"), "dst_host": n.get("dst_host"),
                 "bytes_sent": sent, "process": n.get("process"),
@@ -1658,7 +1460,6 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
             "interpretation": f"Outbound transfer(s) > {min_archive_bytes*10} bytes",
         })
 
-    # Signal 3: archive + upload within short window = exfil chain
     chains = []
     for ac in archive_creates:
         ac_ts = _parse_ts(ac.get("ts") or "")
@@ -1669,7 +1470,7 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
             if up_ts is None:
                 continue
             delta = (up_ts - ac_ts).total_seconds()
-            if 0 <= delta <= 3600:  # within an hour
+            if 0 <= delta <= 3600:
                 chains.append({
                     "archive": ac, "upload": up,
                     "delta_seconds": int(delta),
@@ -1686,7 +1487,6 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
                               "high-confidence exfil chain",
         })
 
-    # Signal 4: browser visited known upload service in the same window
     visited_upload_services = []
     for h in browser_history:
         url = (h.get("url") or "").lower()
@@ -1721,21 +1521,7 @@ def detect_exfiltration(fsevents_or_mft=None, network_events=None,
             }}
 
 
-# =============================================================================
-# AUTHENTICATION & LATERAL MOVEMENT (the "WHO" question)
-# =============================================================================
-#
-# Every real intrusion answers four questions:
-#   WHAT   — what ran  (get_process_tree, parse_prefetch, get_amcache)
-#   HOW    — how it got in (parse_browser_history, analyze_downloads)
-#   WHEN   — timeline (extract_mft_timeline, parse_fsevents)
-#   WHO    — which identity authenticated, from where, how  ← THIS SECTION
-#
-# Without WHO, you find the malware but not the credential that ran it
-# — and you cannot answer "is this an insider with legit account, a
-# stolen credential, or a Kerberos ticket forgery?"
 
-# Windows logon-type lookup (from Microsoft event 4624 docs)
 LOGON_TYPE_MEANING = {
     2:  ("Interactive",         "Console / physical keyboard"),
     3:  ("Network",              "SMB / net use / PsExec / WMIExec (remote)"),
@@ -1750,7 +1536,6 @@ LOGON_TYPE_MEANING = {
     13: ("CachedUnlock",         "Unlock with cached creds"),
 }
 
-# Tools commonly associated with lateral movement
 LATMOV_PROCESS_PATTERNS = [
     (r"psexec(?:svc)?\.exe", "psexec"),
     (r"paexec\.exe",          "paexec"),
@@ -1806,9 +1591,9 @@ def analyze_windows_logons(security_events_json,
     sdt = _parse_ts(time_window_start) if time_window_start else None
     edt = _parse_ts(time_window_end) if time_window_end else None
 
-    successes = []   # 4624
-    failures = []    # 4625
-    explicit = []    # 4648 — logon with explicit creds (RunAs / lateral)
+    successes = []
+    failures = []
+    explicit = []
 
     for ev in events:
         if not isinstance(ev, dict):
@@ -1862,14 +1647,13 @@ def analyze_windows_logons(security_events_json,
                                         or ev.get("SubStatus") \
                                         or ev.get("Status")
             failures.append(record)
-        else:  # 4648
+        else:
             record["target_account"] = (ev.get("TargetUserName")
                                          or ev.get("target_user"))
             record["target_server"] = (ev.get("TargetServerName")
                                         or ev.get("target_server"))
             explicit.append(record)
 
-    # Brute force survivor detection — per-user failure-then-success pattern
     brute_force_survivors = []
     successes_sorted = sorted(successes, key=lambda r: r.get("ts") or "")
     for succ in successes_sorted:
@@ -1894,19 +1678,16 @@ def analyze_windows_logons(security_events_json,
                 "severity": "high",
             })
 
-    # Per-logon-type breakdown
     by_type = {}
     for s in successes:
         k = f"{s['logon_type']} ({s['logon_type_name']})"
         by_type[k] = by_type.get(k, 0) + 1
 
-    # Interactive after-hours logons
     after_hours_interactive = [
         s for s in successes
         if s.get("logon_type") in (2, 10) and s.get("is_after_hours")
     ]
 
-    # Unique source IPs for remote logons (type 3, 10)
     remote_sources = {}
     for s in successes:
         if s.get("logon_type") in (3, 10) and s.get("source_ip"):
@@ -1948,7 +1729,6 @@ def detect_lateral_movement(logons=None, processes=None, proximity_seconds=60):
     logons = logons or []
     processes = processes or []
 
-    # Flag remote-admin tooling in process list
     tool_hits = []
     for p in processes:
         cmd = (p.get("cmdline") or p.get("CommandLine") or "") + " "
@@ -1964,13 +1744,11 @@ def detect_lateral_movement(logons=None, processes=None, proximity_seconds=60):
                 })
                 break
 
-    # Flag type-3 (network) and type-10 (RDP) logons
     network_logons = [l for l in logons if l.get("logon_type") in (3, 10)]
     explicit_creds = [l for l in logons
                        if l.get("event_id") == 4648
                        or "explicit" in (l.get("logon_type_name") or "").lower()]
 
-    # Join: remote-admin-tool process within N seconds of a network/explicit logon
     suspicious_pairs = []
     for t in tool_hits:
         t_ts = _parse_ts(t.get("ts") or "")
@@ -2039,21 +1817,14 @@ def analyze_kerberos_events(security_events_json):
             except json.JSONDecodeError:
                 continue
 
-    # RC4 encryption type = 0x17 (23) — used by Kerberoasting
-    # AES is 0x11/0x12 — modern default
     ENCRYPTION_TYPE_RC4 = "0x17"
 
-    kerberoasting = []        # 4769 with RC4
-    asrep_roasting = []        # 4768 with no preauth
-    # T1558 'unusual workstation' TGT detection (4768 from a source IP that
-    # has not been seen for this user before) is parsed below in
-    # tgt_sources but the bucketed list is not yet emitted as findings.
-    # Activating this pattern would shift baseline detection counts so it's
-    # deferred; tracked in issue #43.
-    _unusual_tgt_deferred = []  # noqa: F841
-    ticket_failures = []       # 4771 / 4773
+    kerberoasting = []
+    asrep_roasting = []
+    _unusual_tgt_deferred = []
+    ticket_failures = []
 
-    tgt_sources = {}  # user → set of source IPs (to detect anomalies)
+    tgt_sources = {}
 
     for ev in events:
         if not isinstance(ev, dict):
@@ -2069,7 +1840,7 @@ def analyze_kerberos_events(security_events_json):
                        or ev.get("ticket_encryption") or "")
         preauth = (ev.get("PreAuthType") or ev.get("preauth_type") or "")
 
-        if eid == 4769:  # Service ticket (TGS) request
+        if eid == 4769:
             if str(ticket_enc).lower() in (ENCRYPTION_TYPE_RC4, "23", "rc4"):
                 kerberoasting.append({
                     "ts": ev.get("TimeCreated"),
@@ -2081,7 +1852,7 @@ def analyze_kerberos_events(security_events_json):
                     "interpretation": "RC4 TGS request — Kerberoasting indicator",
                 })
 
-        elif eid == 4768:  # TGT (AS_REQ)
+        elif eid == 4768:
             if str(preauth) in ("0", "0x0"):
                 asrep_roasting.append({
                     "ts": ev.get("TimeCreated"),
@@ -2099,7 +1870,6 @@ def analyze_kerberos_events(security_events_json):
                 "failure_code": ev.get("FailureCode") or ev.get("Status"),
             })
 
-    # Users who requested TGTs from more than 3 distinct sources = suspicious
     users_with_scattered_tgts = [
         {"user": u, "source_count": len(ips), "sources": sorted(ips)}
         for u, ips in tgt_sources.items() if len(ips) > 3
@@ -2128,7 +1898,6 @@ def analyze_kerberos_events(security_events_json):
     }
 
 
-# Linux/macOS auth.log patterns
 _UNIX_AUTH_PATTERNS = [
     ("ssh_accept", re.compile(
         r"sshd\[\d+\]:\s+Accepted\s+(\S+)\s+for\s+(\S+)\s+from\s+(\S+)")),
@@ -2174,18 +1943,11 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
     sdt = _parse_ts(time_window_start) if time_window_start else None
     edt = _parse_ts(time_window_end) if time_window_end else None
 
-    # Resolve the year syslog omits: explicit arg > time_window_start year
-    # > evidence file mtime year. We refuse to hardcode a year because the
-    # tool would otherwise silently misdate every event when run after the
-    # year rolls over.
     if assumed_year is not None:
         _year = int(assumed_year)
     elif sdt is not None:
         _year = sdt.year
     else:
-        # datetime.utcfromtimestamp / datetime.utcnow are deprecated in
-        # Python 3.12 (scheduled for removal). Use timezone-aware UTC
-        # objects instead — the .year is identical but no warning fires.
         try:
             _year = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).year
         except Exception:
@@ -2202,7 +1964,6 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
         if not line.strip():
             continue
 
-        # Parse syslog timestamp prefix: "Mar 15 14:22:00 host ..."
         ts = None
         tm = re.match(r"^([A-Z][a-z]{2})\s+(\d+)\s+(\d{1,2}:\d{2}:\d{2})", line)
         if tm:
@@ -2258,7 +2019,6 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
                 })
             break
 
-    # Brute force: same source IP with >= threshold failures
     failures_by_ip = {}
     for f in ssh_failures + [{"source_ip": u["source_ip"]}
                                for u in ssh_invalid_users]:
@@ -2271,7 +2031,6 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
         for ip, n in failures_by_ip.items() if n >= brute_force_threshold
     ]
 
-    # Successful SSH logins from IPs that also brute-forced
     brute_force_survivors = []
     brute_ips = {b["source_ip"] for b in brute_force_sources}
     for s in ssh_accepts:
@@ -2279,7 +2038,6 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
             brute_force_survivors.append({**s, "severity": "critical",
                 "interpretation": "successful SSH after brute force from same IP"})
 
-    # Dangerous sudo commands
     dangerous_sudo = [s for s in sudo_success if s.get("severity_hint") == "high"]
 
     return {
@@ -2298,21 +2056,16 @@ def analyze_unix_auth(auth_log_path, time_window_start=None,
     }
 
 
-# ── Linux text log parser (apache/nginx/syslog/messages/secure/audit fallback) ──
 
 _LINUX_LOG_PATTERNS = [
-    # Apache/nginx combined access log
     (re.compile(r'^(?P<src>\S+)\s+\S+\s+\S+\s+\[(?P<ts>[^\]]+)\]\s+"(?P<method>\S+)\s+(?P<uri>\S+)\s+(?P<proto>[^"]+)"\s+(?P<status>\d+)\s+(?P<size>\S+)(?:\s+"(?P<ref>[^"]*)"\s+"(?P<ua>[^"]*)")?'),
      "http_access"),
-    # syslog / messages (RFC3164)
     (re.compile(r'^(?P<ts>\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(?P<host>\S+)\s+(?P<proc>[^\[\s:]+)(?:\[(?P<pid>\d+)\])?:\s+(?P<msg>.+)$'),
      "syslog"),
-    # auditd dispatcher (text mode)
     (re.compile(r'^type=(?P<type>\S+)\s+msg=audit\((?P<ts>[\d.:]+)\):\s+(?P<msg>.+)$'),
      "auditd"),
 ]
 
-# Suspicious-content rules applied across any parsed line
 _LINUX_LOG_SUSPICIOUS = [
     (re.compile(r'/etc/(?:shadow|sudoers|passwd)\b'),         "T1003.008",     "high",     "sensitive_file_access"),
     (re.compile(r'(?:\.\./|%2e%2e/|%2e%2e%5c)'),               "T1190",         "high",     "path_traversal_attempt"),
@@ -2366,7 +2119,6 @@ def parse_linux_text_log(log_path, max_records=5000):
             rec = {"line": lineno, "format": fmt, **{k: v for k, v in m.groupdict().items() if v is not None}}
             if len(records) < max_records:
                 records.append(rec)
-            # suspicious content scan
             for spat, mitre, sev, rule in _LINUX_LOG_SUSPICIOUS:
                 if spat.search(line):
                     hit = {"line": lineno, "format": fmt, "rule": rule,
@@ -2379,7 +2131,6 @@ def parse_linux_text_log(log_path, max_records=5000):
         if not matched:
             formats_seen["unparsed"] += 1
 
-    # Synthesise additional metadata signals across parsed http records
     if formats_seen.get("http_access"):
         ua_counts = Counter(r.get("ua", "-") for r in records if r.get("format") == "http_access")
         scan_uas = [ua for ua in ua_counts
@@ -2405,7 +2156,6 @@ def parse_linux_text_log(log_path, max_records=5000):
     }
 
 
-# ── Linux shell history (bash/zsh, with HISTTIMEFORMAT support) ────
 
 _LINUX_SHELL_DANGEROUS = [
     (re.compile(r'^\s*(?:wget|curl)\s+[^\s|>]+(?:\s*\|\s*(?:bash|sh|python))'), "T1105",     "critical", "remote_payload_piped_to_shell"),
@@ -2451,7 +2201,6 @@ def parse_linux_shell_history(history_path):
         if not line:
             continue
         if line.startswith("#") and line[1:].isdigit():
-            # HISTTIMEFORMAT marker
             try:
                 pending_ts = int(line[1:])
             except ValueError:
@@ -2486,13 +2235,7 @@ def parse_linux_shell_history(history_path):
     }
 
 
-# ── Linux cron jobs (system + user crontabs) ──────────────────────
 
-# ── Linux cron jobs ────────────────────────────────────────────────
-# Implemented in dfir_mcp._v06_macos_linux as parse_linux_cron_jobs
-# (mounted-image scanner over /etc/crontab, /etc/cron.d/, /var/spool/cron/,
-#  /etc/anacrontab — exposed via evidence_root + flagged_only schema).
-# Do not re-register here.
 
 
 @tool(
@@ -2523,7 +2266,6 @@ def detect_privilege_escalation(logons=None, privilege_events=None,
         pe_user = pe.get("user") or pe.get("source_user") or ""
         if pe_ts is None or not pe_user:
             continue
-        # Find a preceding low-priv logon by this user
         for lg in logons:
             lg_ts = _parse_ts(lg.get("ts") or "")
             lg_user = lg.get("user") or ""
@@ -2534,7 +2276,6 @@ def detect_privilege_escalation(logons=None, privilege_events=None,
             delta = (pe_ts - lg_ts).total_seconds()
             if not (0 <= delta <= proximity_seconds):
                 continue
-            # Determine severity
             target = (pe.get("target_user")
                        or pe.get("target_account") or "").lower()
             cmd = (pe.get("command") or pe.get("cmdline") or "").lower()
@@ -2563,27 +2304,7 @@ def detect_privilege_escalation(logons=None, privilege_events=None,
     }
 
 
-# =============================================================================
-# WEB/WAS INTRUSION & RDP BRUTE FORCE (initial access vectors)
-# =============================================================================
-#
-# Two of the most common enterprise intrusion paths:
-#
-#   Web/WAS:   attack web app (SQLi/RCE/LFI/SSRF/deserialization)
-#              → get remote code execution
-#              → drop webshell or reverse shell
-#              → pivot to internal network
-#
-#   RDP/SSH brute force:  internet-exposed RDP or SSH
-#              → password spray / credential stuffing
-#              → successful logon
-#              → immediate interactive session
-#
-# Agentic-DFIR previously covered post-auth behavior (analyze_windows_logons,
-# analyze_unix_auth) but did not specifically handle web-app attacks,
-# webshell detection, or RDP-specific brute-force detection.
 
-# Web-attack signatures (fast pre-filter; not a replacement for a WAF)
 WEB_ATTACK_PATTERNS = [
     ("sqli_union",          re.compile(r"union\s+(?:all\s+)?select", re.I)),
     ("sqli_tautology",      re.compile(r"(?:'|\")\s*or\s+(?:'|\"|\d+)\s*=\s*(?:'|\"|\d+)", re.I)),
@@ -2600,10 +2321,9 @@ WEB_ATTACK_PATTERNS = [
     ("spring4shell",        re.compile(r"class\.module\.classLoader", re.I)),
     ("path_xss",            re.compile(r"%3cscript|%22%3e%3cscript", re.I)),
     ("webshell_upload",     re.compile(r"\.(?:php|jsp|jspx|aspx|asp|phtml|war)(?:\?|$|\s)", re.I)),
-    ("deserialize_java",    re.compile(r"rO0(?:AB|AA)", )),  # base64 "\xac\xed\x00"
+    ("deserialize_java",    re.compile(r"rO0(?:AB|AA)", )),
 ]
 
-# Known scanner / pentest user-agents
 SCANNER_UA_PATTERNS = re.compile(
     r"sqlmap|nikto|nmap|masscan|zap|burp|acunetix|nessus|nuclei|"
     r"dirbuster|gobuster|wfuzz|ffuf|feroxbuster|whatweb|hydra|"
@@ -2611,26 +2331,23 @@ SCANNER_UA_PATTERNS = re.compile(
     re.I,
 )
 
-# File extensions that are typically suspicious to find in web roots
 WEBSHELL_SUSPICIOUS_EXT = {".php", ".phtml", ".php3", ".php4", ".php5", ".php7",
                             ".pht", ".phar", ".jsp", ".jspx", ".asp", ".aspx",
                             ".ashx", ".cer", ".cdx"}
 
-# Functions/keywords commonly found inside webshells
 WEBSHELL_CONTENT_SIGS = [
     re.compile(r"eval\s*\(\s*(?:base64_decode|gzinflate|str_rot13|\$_(?:POST|GET|REQUEST|COOKIE))", re.I),
     re.compile(r"system\s*\(\s*\$_(?:POST|GET|REQUEST|COOKIE)", re.I),
     re.compile(r"assert\s*\(\s*\$_(?:POST|GET|REQUEST|COOKIE)", re.I),
     re.compile(r"shell_exec\s*\(\s*\$_", re.I),
-    re.compile(r"Runtime\.getRuntime\(\)\.exec", re.I),  # JSP
-    re.compile(r"Process\s+proc\s*=.*?\.exec", re.I),     # JSP
-    re.compile(r"Request\.Form\[[^\]]+\].*?(?:Process|Exec)", re.I),  # ASP.NET
+    re.compile(r"Runtime\.getRuntime\(\)\.exec", re.I),
+    re.compile(r"Process\s+proc\s*=.*?\.exec", re.I),
+    re.compile(r"Request\.Form\[[^\]]+\].*?(?:Process|Exec)", re.I),
     re.compile(r"<%@\s*Page.*?%>.*?(?:Process\.Start|cmd\.exe)", re.I | re.S),
     re.compile(r"c99shell|r57shell|WSO\s*\d|b374k|china\s*chopper|jspspy|kalinfo", re.I),
-    re.compile(r"preg_replace\s*\([^)]*?/e['\"]", re.I),  # preg_replace /e modifier
+    re.compile(r"preg_replace\s*\([^)]*?/e['\"]", re.I),
 ]
 
-# Typical web document roots (for zero-arg scanning)
 DEFAULT_WEB_ROOTS = [
     "var/www", "var/www/html", "srv/www", "srv/http",
     "inetpub/wwwroot", "opt/tomcat/webapps", "opt/jetty/webapps",
@@ -2660,18 +2377,12 @@ DEFAULT_WEB_ROOTS = [
 def analyze_web_access_log(access_log, log_format="auto",
                             time_window_start=None, time_window_end=None,
                             error_ratio_threshold=0.5):
-    # NOTE: previously named `format=` which shadowed the Python builtin
-    # and was silently ignored in the body. Renamed to log_format so the
-    # parameter is honest about what it does (currently the body uses
-    # auto-detect via the regex below, irrespective of value — kept for
-    # forward-compat with W3C/Common/Combined explicit forcing).
-    _ = log_format  # accepted, currently informational
+    fields = []
+    malformed = 0
     p = _safe_resolve(access_log)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
 
-    # Apache/Nginx combined:
-    #   1.2.3.4 - - [10/Oct/2026:13:55:36 +0000] "GET /x HTTP/1.1" 200 123 "ref" "UA"
     combined_re = re.compile(
         r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\['
         r'(?P<ts>[^\]]+)\]\s+"'
@@ -2679,8 +2390,6 @@ def analyze_web_access_log(access_log, log_format="auto",
         r'(?P<status>\d+)\s+(?P<size>\S+)'
         r'(?:\s+"(?P<ref>[^"]*)"\s+"(?P<ua>[^"]*)")?'
     )
-    # IIS W3C:
-    #   #Fields: date time ... c-ip cs-method cs-uri-stem cs-uri-query sc-status ...
 
     sdt = _parse_ts(time_window_start) if time_window_start else None
     edt = _parse_ts(time_window_end) if time_window_end else None
@@ -2688,36 +2397,33 @@ def analyze_web_access_log(access_log, log_format="auto",
     total_lines = 0
     attack_hits = []
     scanner_hits = []
-    per_ip_stats = {}       # ip → {"total":n, "errors":n, "paths":set()}
+    per_ip_stats = {}
     long_url_hits = []
 
     text = p.read_text(encoding="utf-8", errors="replace")
     for line in text.splitlines():
         if not line.strip():
             continue
+        if line.lower().startswith("#fields:"):
+            fields = line.lower().split()[1:]
+            continue
+        if line.startswith("#"):
+            continue
         total_lines += 1
-        m = combined_re.match(line)
+        m = combined_re.match(line) if log_format != "iis_w3c" else None
         if not m:
-            # Try IIS W3C (space-separated fields after the header)
-            if line.startswith("#"):
+            row = _timeline.w3c(line, fields) if log_format in ("iis_w3c", "auto") else {}
+            ts = _parse_ts(row.get("date","")+" "+row.get("time",""))
+            if not ts or not all(k in row for k in ("c-ip", "cs-method", "cs-uri-stem","sc-status")):
+                malformed += 1
                 continue
-            parts = line.split()
-            if len(parts) < 10:
-                continue
-            # Heuristic pick — IIS default column order
-            try:
-                ts_str = f"{parts[0]} {parts[1]}"
-                ts = _parse_ts(ts_str)
-                ip = parts[-4] if len(parts) > 4 else parts[2]
-                method = parts[3]
-                path = parts[4] + ("?" + parts[5] if parts[5] != "-" else "")
-                status = parts[-5]
-                ua = "-"
-            except (IndexError, ValueError):
-                continue
+            ip, method = row["c-ip"], row["cs-method"]
+            path = row["cs-uri-stem"]
+            if row.get("cs-uri-query", "-") != "-":
+                path += "?" + row["cs-uri-query"]
+            status, ua = row["sc-status"], row.get("cs(user-agent)", "-")
         else:
             ip = m.group("ip")
-            # Parse apache-style timestamp "10/Oct/2026:13:55:36 +0000"
             ts = None
             try:
                 ts = datetime.strptime(m.group("ts").split()[0],
@@ -2739,7 +2445,6 @@ def analyze_web_access_log(access_log, log_format="auto",
         except ValueError:
             status_code = 0
 
-        # Per-IP counters
         stat = per_ip_stats.setdefault(ip, {"total": 0, "errors": 0,
                                              "paths": set(), "uas": set()})
         stat["total"] += 1
@@ -2748,13 +2453,11 @@ def analyze_web_access_log(access_log, log_format="auto",
         stat["paths"].add(path[:128])
         stat["uas"].add(ua[:80])
 
-        # Scanner UA
         if ua and SCANNER_UA_PATTERNS.search(ua):
             scanner_hits.append({"ts": ts.isoformat() if ts else None,
                                   "ip": ip, "user_agent": ua,
                                   "path": path[:200]})
 
-        # Attack pattern matching (on method + path + UA)
         combined_text = f"{method} {path} {ua}"
         for rule_id, pat in WEB_ATTACK_PATTERNS:
             if pat.search(combined_text):
@@ -2770,13 +2473,11 @@ def analyze_web_access_log(access_log, log_format="auto",
                 })
                 break
 
-        # Long URL anomaly (> 2KB usually means payload stuffing)
         if len(path) > 2048:
             long_url_hits.append({"ts": ts.isoformat() if ts else None,
                                    "ip": ip, "path_len": len(path),
                                    "path_sample": path[:200]})
 
-    # Brute-scan IPs: many errors + many distinct paths
     scanning_ips = []
     for ip, s in per_ip_stats.items():
         ratio = s["errors"] / s["total"] if s["total"] else 0
@@ -2797,8 +2498,7 @@ def analyze_web_access_log(access_log, log_format="auto",
         if sev_rank.get(h.get("severity", "info"), 0) > sev_rank.get(severity, 0):
             severity = h.get("severity")
 
-    return {
-        "source": {"path": str(p), "sha256": _sha256(p)},
+    return {"malformed_lines": malformed, "complete": malformed == 0, "source": {"path": str(p), "sha256": _sha256(p)},
         "lines_examined": total_lines,
         "attack_hits": attack_hits[:200],
         "attack_count": len(attack_hits),
@@ -2840,7 +2540,7 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
 
     findings = []
     scanned = 0
-    mtimes_by_dir = {}  # establish baseline mtime per dir
+    mtimes_by_dir = {}
 
     for f in p.rglob("*"):
         if scanned >= max_files_scanned:
@@ -2858,15 +2558,11 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
         parent = str(f.parent)
         mtimes_by_dir.setdefault(parent, []).append(stat.st_mtime)
 
-        # Fast reject: wrong extension AND too big → skip
         if ext not in WEBSHELL_SUSPICIOUS_EXT and stat.st_size > max_file_size:
             continue
 
         signals = []
 
-        # Signal: suspicious extension in user-writable / upload-style dirs
-        # (not every .php file is a webshell — only flag extension alone
-        # when path indicates an upload/temp location)
         path_lower = str(f.relative_to(p)).lower().replace("\\", "/")
         in_upload_dir = any(
             seg in path_lower
@@ -2876,8 +2572,6 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
         if ext in WEBSHELL_SUSPICIOUS_EXT and in_upload_dir:
             signals.append(f"suspicious_extension_in_writable_dir:{ext}")
 
-        # Signal: filename patterns associated with known shells
-        # Exact filename match, not substring — avoids "index.php" hitting "x.php"
         name_lower = f.name.lower()
         exact_bad_names = {
             "c99.php", "r57.php", "wso.php", "b374k.php", "chopper.php",
@@ -2894,7 +2588,6 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
             matched = next(bad for bad in substr_bad_names if bad in name_lower)
             signals.append(f"suspicious_filename:{matched}")
 
-        # Signal: content-match (only on files we can read cheaply)
         if stat.st_size <= max_file_size and ext in WEBSHELL_SUSPICIOUS_EXT:
             try:
                 content = f.read_text(encoding="utf-8", errors="replace")
@@ -2902,7 +2595,6 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
                     if sig.search(content):
                         signals.append("content_match")
                         break
-                # Entropy check: obfuscated shells often look like base64
                 if "base64_decode" in content and "eval" in content:
                     signals.append("eval_base64_pattern")
                 if content.count("\\x") > 20 and ext == ".php":
@@ -2924,7 +2616,6 @@ def detect_webshell(webroot, max_file_size=524288, max_files_scanned=5000):
                             else "medium",
             })
 
-    # Age anomaly: file whose mtime is > 30 days newer than directory median
     age_anomalies = []
     for finding in findings:
         try:
@@ -3014,7 +2705,6 @@ def detect_brute_force_rdp(security_events_json, threshold_failures=5,
         elif eid == 4624:
             rdp_successes.append(record)
 
-    # Per-IP statistics
     ip_stats = {}
     for f in rdp_failures:
         ip = f.get("source_ip")
@@ -3030,7 +2720,6 @@ def detect_brute_force_rdp(security_events_json, threshold_failures=5,
         if not s["last_ts"] or (f["ts"] or "") > s["last_ts"]:
             s["last_ts"] = f["ts"]
 
-    # Classify
     brute_force_ips = []
     credential_stuffing_ips = []
     for ip, s in ip_stats.items():
@@ -3051,7 +2740,6 @@ def detect_brute_force_rdp(security_events_json, threshold_failures=5,
             record["pattern"] = "single_account_brute_force"
             brute_force_ips.append(record)
 
-    # Password spray: one user tried from many IPs
     user_ip_counts = {}
     for f in rdp_failures:
         u = f["user"]
@@ -3064,7 +2752,6 @@ def detect_brute_force_rdp(security_events_json, threshold_failures=5,
         for u, ips in user_ip_counts.items() if len(ips) >= 3
     ]
 
-    # Survivors: successful 4624 type 10 from an IP that brute-forced
     brute_ips_set = {r["source_ip"] for r in brute_force_ips + credential_stuffing_ips}
     survivors = []
     for s in rdp_successes:
@@ -3098,54 +2785,36 @@ def detect_brute_force_rdp(security_events_json, threshold_failures=5,
     }
 
 
-# =============================================================================
-# CREDENTIAL ACCESS, RANSOMWARE, DEFENSE EVASION, DISCOVERY
-# =============================================================================
-#
-# Closing MITRE ATT&CK gaps identified from 2025-2026 DFIR data:
-#
-#   TA0006 Credential Access  — LSASS dumping, SAM/NTDS, Mimikatz, DPAPI
-#   TA0007 Discovery           — AD enumeration (BloodHound, net/nltest patterns)
-#   TA0005 Defense Evasion     — event log clearing, timestomping
-#   TA0040 Impact              — ransomware behavior (shadow copies, mass encrypt,
-#                                taskkill-spree, cipher /w, ransom notes)
-#
-# These cover patterns that appeared in 80%+ of 2025 ransomware and APT
-# reports on The DFIR Report, Red Canary, and Mandiant M-Trends.
 
-# --- Credential Access -------------------------------------------------------
 
 LSASS_DUMP_INDICATORS = {
-    # Known credential-dumping process names
     "process_images": [
         "mimikatz.exe", "procdump.exe", "procdump64.exe", "pwdump.exe",
         "wce.exe", "secretsdump.py", "lsassy.exe", "nanodump.exe",
         "dumpert.exe", "handle.exe", "comsvcs.dll",
     ],
-    # Command-line arguments that signal credential dumping
     "cmdline_patterns": [
-        r"sekurlsa::",            # Mimikatz module
+        r"sekurlsa::",
         r"lsadump::",
         r"kerberos::list",
         r"vault::",
-        r"comsvcs\.dll.*MiniDump",  # LOLBin lsass dump
+        r"comsvcs\.dll.*MiniDump",
         r"rundll32.*comsvcs\.dll",
-        r"-ma\s+lsass",            # procdump -ma lsass
-        r"--target-ip.*--dump",     # secretsdump.py
+        r"-ma\s+lsass",
+        r"--target-ip.*--dump",
         r"reg\s+save\s+hklm\\sam",
         r"reg\s+save\s+hklm\\security",
         r"reg\s+save\s+hklm\\system",
-        r"ntdsutil.*ifm",           # NTDS.dit extraction
-        r"vssadmin\s+create\s+shadow",  # often paired with NTDS copy
+        r"ntdsutil.*ifm",
+        r"vssadmin\s+create\s+shadow",
     ],
-    # Sensitive files whose access indicates cred theft
     "sensitive_paths": [
         r"\\windows\\system32\\config\\sam",
         r"\\windows\\system32\\config\\security",
         r"\\windows\\ntds\\ntds\.dit",
         r"\\users\\[^\\]+\\appdata\\roaming\\microsoft\\credentials",
         r"\\users\\[^\\]+\\appdata\\local\\microsoft\\credentials",
-        r"\\users\\[^\\]+\\appdata\\roaming\\microsoft\\protect",  # DPAPI
+        r"\\users\\[^\\]+\\appdata\\roaming\\microsoft\\protect",
         r"\\users\\[^\\]+\\appdata\\local\\google\\chrome\\user data\\.*login data",
         r"\\users\\[^\\]+\\appdata\\roaming\\mozilla\\firefox\\.*key4\.db",
         r"/etc/shadow", r"/etc/gshadow", r"/etc/passwd-",
@@ -3184,7 +2853,6 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
     path_patterns = [re.compile(p, re.I)
                       for p in LSASS_DUMP_INDICATORS["sensitive_paths"]]
 
-    # 1. Known dumping tool in process tree
     for p in processes:
         img = (p.get("image") or p.get("Image") or "").lower()
         cmd = (p.get("cmdline") or p.get("CommandLine") or "")
@@ -3200,7 +2868,6 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
                 "interpretation": f"known credential-dumping tool: {name}",
             })
             continue
-        # Command-line pattern match
         for pat in cmd_patterns:
             if pat.search(cmd):
                 findings.append({
@@ -3212,7 +2879,6 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
                 })
                 break
 
-    # 2. Sysmon Event 10 — LSASS access with suspicious mask
     if sysmon_events_json:
         try:
             p = _safe_resolve(sysmon_events_json)
@@ -3242,23 +2908,12 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
                     if "lsass.exe" not in target:
                         continue
                     mask = (ev.get("GrantedAccess") or "").lower()
-                    # GrantedAccess is a Windows access-rights bitmask. The
-                    # 0x10 / 0x1000 / 0x1010 forms that adversary tooling
-                    # commonly requests for LSASS are READ + QUERY_LIMITED
-                    # variants. Parse the mask as an integer and check
-                    # bit-wise so we catch any value that contains the
-                    # dangerous bits regardless of exact hex spelling.
                     try:
                         m = int(mask, 16)
                     except (TypeError, ValueError):
                         m = 0
-                    # PROCESS_VM_READ = 0x10, PROCESS_QUERY_INFORMATION =
-                    # 0x400, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000.
-                    # Any read-like access against LSASS is suspicious;
-                    # combined with QueryInformation it's near-certainly
-                    # credential dumping.
-                    _DANGEROUS_BITS = 0x0010              # VM_READ alone
-                    _DANGEROUS_COMBO_READ_QUERY = 0x1010  # VM_READ + QUERY_LIMITED
+                    _DANGEROUS_BITS = 0x0010
+                    _DANGEROUS_COMBO_READ_QUERY = 0x1010
                     _PROCESS_ALL_ACCESS = 0x1F0FFF
                     dangerous = (
                         (m & _DANGEROUS_COMBO_READ_QUERY) == _DANGEROUS_COMBO_READ_QUERY
@@ -3280,7 +2935,6 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
         except Exception as e:
             findings.append({"technique": "T1003", "error": str(e)[:200]})
 
-    # 3. Sensitive-path access
     for fa in file_accesses:
         path = (fa.get("path") or "").lower()
         for pat in path_patterns:
@@ -3314,27 +2968,23 @@ def detect_credential_access(processes=None, sysmon_events_json=None,
                                    if f.get("severity") == "critical"]}
 
 
-# --- Ransomware Behavior -----------------------------------------------------
 
 RANSOMWARE_INDICATORS = {
-    # Commands attackers run to prevent recovery
     "anti_recovery": [
         re.compile(r"vssadmin.*delete\s+shadows", re.I),
         re.compile(r"wmic\s+shadowcopy\s+delete", re.I),
         re.compile(r"Get-WmiObject.*Win32_ShadowCopy.*Delete", re.I),
         re.compile(r"wbadmin\s+delete\s+(?:catalog|backup)", re.I),
         re.compile(r"bcdedit.*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)", re.I),
-        re.compile(r"cipher.*\/w:", re.I),       # secure erase
+        re.compile(r"cipher.*\/w:", re.I),
         re.compile(r"fsutil\s+usn\s+deletejournal", re.I),
-        re.compile(r"wevtutil.*(?:cl|clear-log)", re.I),  # clear event logs
+        re.compile(r"wevtutil.*(?:cl|clear-log)", re.I),
     ],
-    # Mass service/process termination
     "service_stop": [
         re.compile(r"net\s+stop\s+\S+", re.I),
         re.compile(r"sc\s+(?:stop|config)\s+\S+\s+start=\s*disabled", re.I),
         re.compile(r"taskkill(?:\.exe)?\s+/(?:f|im)", re.I),
     ],
-    # Common ransom note file names
     "ransom_note_names": [
         "readme.txt", "readme.html", "readme_for_decrypt.txt",
         "!!!readme!!!.txt", "how_to_decrypt.txt", "decrypt_instructions.txt",
@@ -3343,15 +2993,14 @@ RANSOMWARE_INDICATORS = {
         "recovery_key.txt", "help_decrypt.html", "locker_note.txt",
         "how_to_back_files.html", "_readme.txt",
     ],
-    # File extensions added by known ransomware families
     "ransom_extensions": [
         ".locked", ".encrypted", ".crypto", ".crypt", ".enc",
-        ".wncry", ".wcry", ".wncryt",                  # WannaCry
-        ".conti", ".lock",                              # Conti/LockBit
-        ".lockbit",                                      # LockBit
-        ".hive",                                         # Hive
-        ".blackcat", ".alphv",                           # BlackCat/ALPHV
-        ".ryuk", ".rapid",                               # Ryuk, RapidRansom
+        ".wncry", ".wcry", ".wncryt",
+        ".conti", ".lock",
+        ".lockbit",
+        ".hive",
+        ".blackcat", ".alphv",
+        ".ryuk", ".rapid",
         ".dharma", ".phobos",
         ".deadbolt",
         ".makop",
@@ -3380,7 +3029,6 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
 
     findings = []
 
-    # 1. Anti-recovery command matches
     anti_recov_hits = []
     for p in processes:
         cmd = (p.get("cmdline") or p.get("CommandLine") or "")
@@ -3402,16 +3050,10 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
                               "(shadow copy / backup / boot config deletion)",
         })
 
-    # 2. Mass taskkill / net stop within short window
     stop_events = []
     for p in processes:
         cmd = (p.get("cmdline") or p.get("CommandLine") or "")
-        # Image-based detection (filtering by RANSOMWARE_INDICATORS["image"]
-        # patterns) is parsed but not yet evaluated. Currently we only match
-        # service-stop signatures via the cmdline. Adding image filtering
-        # would expand coverage but shift the baseline; deferred, tracked in
-        # issue #43.
-        _img_deferred = (p.get("image") or "").lower()  # noqa: F841
+        _img_deferred = (p.get("image") or "").lower()
         for pat in RANSOMWARE_INDICATORS["service_stop"]:
             if pat.search(cmd):
                 stop_events.append({
@@ -3419,14 +3061,9 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
                     "cmdline": cmd[:200],
                 })
                 break
-    # Bucket by window. Drop ts-less events before sorting so they don't
-    # all collapse to the front of the list (which would corrupt the
-    # density-window count below). The downstream parse already skips
-    # un-parseable timestamps; this just makes the ordering meaningful.
     stop_events = [e for e in stop_events if e.get("ts")]
     stop_events.sort(key=lambda x: x.get("ts") or "")
     if len(stop_events) >= 10:
-        # Check density: any window of N seconds with >=10 hits?
         for i, e in enumerate(stop_events):
             e_ts = _parse_ts(e.get("ts") or "")
             if e_ts is None:
@@ -3453,7 +3090,6 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
                 })
                 break
 
-    # 3. Ransom note file creation
     note_names = set(RANSOMWARE_INDICATORS["ransom_note_names"])
     note_hits = []
     for e in fsevents_or_mft:
@@ -3476,12 +3112,10 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
             "interpretation": "ransom note files appeared in filesystem",
         })
 
-    # 4. Mass rename to ransomware extensions
     rename_hits = []
     for e in fsevents_or_mft:
         path = (e.get("path") or "").lower()
         flags = e.get("flags") or []
-        # Detection on either modify with ransom ext, or rename events
         has_rename = "Renamed" in flags or "RenamedOldPath" in flags
         has_create_with_ransom_ext = ("Created" in flags) and any(
             path.endswith(ext) for ext in RANSOMWARE_INDICATORS["ransom_extensions"])
@@ -3518,7 +3152,6 @@ def detect_ransomware_behavior(processes=None, fsevents_or_mft=None,
             }}
 
 
-# --- Defense Evasion ---------------------------------------------------------
 
 EVASION_INDICATORS = {
     "log_clearing_cmds": [
@@ -3556,7 +3189,6 @@ def detect_defense_evasion(events_json=None, processes=None, mft_csv=None,
     processes = processes or []
     findings = []
 
-    # 1. Event Log clearing events (1102 / 104)
     if events_json:
         p = _safe_resolve(events_json)
         if p.exists():
@@ -3592,7 +3224,6 @@ def detect_defense_evasion(events_json=None, processes=None, mft_csv=None,
                                            "(covering tracks)",
                     })
 
-    # 2. wevtutil cl / Clear-EventLog in process cmdlines
     for p in processes:
         cmd = (p.get("cmdline") or p.get("CommandLine") or "")
         for pat in EVASION_INDICATORS["log_clearing_cmds"]:
@@ -3619,7 +3250,6 @@ def detect_defense_evasion(events_json=None, processes=None, mft_csv=None,
                 })
                 break
 
-    # 3. MFT $SI vs $FN timestamp mismatch (timestomping forensic artifact)
     if mft_csv:
         p = _safe_resolve(mft_csv)
         if p.exists():
@@ -3633,9 +3263,6 @@ def detect_defense_evasion(events_json=None, processes=None, mft_csv=None,
                     if si is None or fn is None:
                         continue
                     delta = abs((si - fn).total_seconds())
-                    # timestomp: $SI modified, $FN stays original.
-                    # A $SI timestamp EARLIER than $FN by >tolerance is
-                    # a forensic anomaly.
                     if si < fn and delta > timestomp_si_fn_tolerance_seconds:
                         anomalies.append({
                             "path": (row.get("ParentPath", "") + "\\" +
@@ -3675,10 +3302,8 @@ def detect_defense_evasion(events_json=None, processes=None, mft_csv=None,
             }}
 
 
-# --- Discovery ---------------------------------------------------------------
 
 DISCOVERY_INDICATORS = {
-    # AD reconnaissance commands
     "ad_enum": [
         (r"net\s+user\s+(?:\/domain|\/dom)", "T1087.002", "domain_user_enum"),
         (r"net\s+group\s+(?:\/domain|\/dom)", "T1069.002", "domain_group_enum"),
@@ -3692,7 +3317,6 @@ DISCOVERY_INDICATORS = {
         (r"Get-NetUser|Get-NetGroup|Get-NetComputer", "T1087", "powerview"),
         (r"ldapsearch\s+", "T1087.002", "ldapsearch"),
     ],
-    # Local enumeration
     "local_enum": [
         (r"whoami\s+(?:\/all|\/groups|\/priv)", "T1033", "whoami_privs"),
         (r"wmic\s+(?:useraccount|group|qfe|logicaldisk)", "T1082", "wmic_system_info"),
@@ -3703,7 +3327,6 @@ DISCOVERY_INDICATORS = {
         (r"route\s+print", "T1016", "route_print"),
         (r"netstat\s+-[an]+", "T1049", "netstat"),
     ],
-    # Linux enumeration
     "linux_enum": [
         (r"find\s+/\s+-perm\s+-[ug]\+s", "T1083", "find_suid"),
         (r"getent\s+passwd", "T1087.001", "getent_passwd"),
@@ -3732,7 +3355,6 @@ DISCOVERY_INDICATORS = {
 def detect_discovery(processes=None, burst_threshold=5, burst_seconds=60):
     processes = processes or []
 
-    # Pre-compile
     all_patterns = []
     for group, pats in DISCOVERY_INDICATORS.items():
         for pat_str, technique, sub in pats:
@@ -3758,7 +3380,6 @@ def detect_discovery(processes=None, burst_threshold=5, burst_seconds=60):
                 })
                 break
 
-    # Burst detection: N hits within burst_seconds from same user
     hits_sorted = sorted(hits, key=lambda x: x.get("ts") or "")
     bursts = []
     i = 0
@@ -3792,12 +3413,10 @@ def detect_discovery(processes=None, burst_threshold=5, burst_seconds=60):
         else:
             i += 1
 
-    # Per-technique stats
     by_technique = {}
     for h in hits:
         by_technique[h["technique"]] = by_technique.get(h["technique"], 0) + 1
 
-    # AD-specific recon (higher severity)
     ad_recon = [h for h in hits if h["group"] == "ad_enum"]
 
     max_sev = "info"
@@ -3812,29 +3431,6 @@ def detect_discovery(processes=None, burst_threshold=5, burst_seconds=60):
             "max_severity": max_sev}
 
 
-# =============================================================================
-# REGISTRY HIVE VALUE EXTRACTION (v0.5.4 — closes CFReDS gap G-001 / issue #52)
-# =============================================================================
-#
-# Why this primitive exists. AmCache, ShimCache, ShellBags, USB history all
-# parse SPECIFIC registry locations into typed structures. But forensic
-# investigators routinely need to read OTHER registry keys/values that
-# don't justify their own dedicated primitive — last-shutdown timestamp,
-# registered owner, network card inventory, time zone settings, etc.
-#
-# Without parse_registry_hive, those readings require either (a) shelling
-# out (forbidden) or (b) one new specialized primitive per key (an
-# unbounded surface). This primitive offers a bounded, read-only,
-# generic value extraction primitive instead.
-#
-# Driven by the NIST CFReDS Hacking Case integration (case-08): 4 of 10
-# sampled findings (F-CFR-001 RegisteredOwner, F-CFR-004 NetworkCards,
-# F-CFR-007 SAM\Domains\Users\Names, F-CFR-010 ShutdownTime) all require
-# generic hive value reading.
-#
-# Read-only: python-registry is a parser library. The primitive opens hives
-# read-only and never calls any write API. Path canonicalization via
-# _safe_resolve as for every other primitive.
 
 @tool(
     name="parse_registry_hive",
@@ -3867,9 +3463,6 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
     if not p.exists():
         return {"error": "file_not_found", "path": str(p)}
 
-    # python-registry is the read-only parser. Import lazily so dfir_mcp
-    # is importable in environments where the user hasn't installed it
-    # (the function will return a clear error in that case).
     try:
         from Registry import Registry as _Reg
     except ImportError:
@@ -3877,32 +3470,21 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
                 "hint": "pip install python-registry",
                 "source": {"path": str(p), "sha256": _sha256(p)}}
 
-    # Normalize key path — accept both / and \, leading separator optional.
-    # Empty key means "read the root node" — supported, not an error.
     norm_key = key.replace("/", "\\").lstrip("\\")
 
     try:
         reg = _Reg.Registry(str(p))
     except Exception as e:
-        # python-registry raises various exceptions on malformed hives;
-        # surface a typed error rather than letting it propagate.
         return {"error": "hive_open_failed",
                 "exception_type": type(e).__name__,
                 "detail": str(e)[:200],
                 "source": {"path": str(p), "sha256": _sha256(p)}}
 
-    # Root-key access semantics. python-registry's Registry.open(key) walks
-    # SUBKEYS under the root; root itself is reached via Registry.root().
-    # Normalize: if caller passes empty key, the root's own path, or "/",
-    # serve the root node directly.
     root = reg.root()
-    root_path = root.path()  # e.g. "$$$PROTO.HIV" or "TimeZoneInformation"
+    root_path = root.path()
     if (not norm_key) or norm_key == root_path or norm_key == root_path.replace("\\", ""):
         node = root
     else:
-        # If the caller's key starts with the root's own name (common when
-        # they're working from a SOFTWARE / SYSTEM hive and write the path
-        # in fully-qualified form), strip it before calling .open().
         rel_key = norm_key
         if rel_key.startswith(root_path + "\\"):
             rel_key = rel_key[len(root_path) + 1:]
@@ -3923,10 +3505,6 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
                     "source": {"path": str(p), "sha256": _sha256(p)}}
 
     def _serialize_value(v):
-        """Convert python-registry value to a JSON-friendly dict.
-        Binary data is base64-encoded with explicit type marker; numeric
-        types pass through; strings are kept as-is.
-        """
         try:
             vtype = v.value_type_str()
         except Exception:
@@ -3947,7 +3525,6 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
                     "data": [str(x) for x in raw]}
         return {"name": v.name(), "type": vtype, "data": str(raw)}
 
-    # Specific value requested
     if value_name is not None:
         try:
             v = node.value(value_name)
@@ -3960,7 +3537,6 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
                 "key_last_write": node.timestamp().isoformat() if node.timestamp() else None,
                 "value": _serialize_value(v)}
 
-    # Dump all values under key (up to limit)
     values_out = []
     total = 0
     for v in node.values():
@@ -3968,13 +3544,6 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
         if len(values_out) < limit:
             values_out.append(_serialize_value(v))
 
-    # Subkey enumeration (just names, no recursion — bounded surface).
-    # Materialize once: registry-hive parsers expose subkeys() as a
-    # generator, so calling it three times (as the old subkey_count
-    # expression did) walked the tree three times — once for the name
-    # list, once for the hasattr check, once for the len(list(...))
-    # fallback. Pull a single list and reuse it for both the truncated
-    # display and the total count.
     all_subkeys = list(node.subkeys())
     subkeys = [s.name() for s in all_subkeys[:limit]]
 
@@ -3988,26 +3557,10 @@ def parse_registry_hive(hive_path, key, value_name=None, limit=100):
 
 
 def __forbidden_never_registered():
-    """Intentionally NOT registered: execute_shell, write_file, mount,
-    delete_file, network_egress, spawn_process, kill_process. See
-    tests/test_mcp_bypass.py for the surface + negative-set verification."""
     raise NotImplementedError("documentation only")
 
 
 def _load_extension(name: str):
-    """Import an extension module so its ``@tool`` registrations land in THIS
-    module's ``_REGISTRY``.
-
-    Extension modules register at import time. If ``dfir_mcp`` itself is
-    dropped from ``sys.modules`` and imported again (tests do this to pick up
-    a changed ``DFIR_EVIDENCE_ROOT``; ``importlib.reload`` has the same
-    effect), the parent is rebuilt with an empty registry while the children
-    stay cached, so a plain ``from dfir_mcp import _v04_expansion`` would
-    return the cached module without re-running a single decorator — and the
-    surface would silently shrink to the functions defined in this file.
-    Dropping the cached extension (and its submodules) first makes every
-    import of ``dfir_mcp`` rebuild the full surface.
-    """
     import importlib
     import sys as _sys
 
@@ -4017,38 +3570,21 @@ def _load_extension(name: str):
     return importlib.import_module(full)
 
 
-# v0.4 expansion: Linux + macOS coverage (4 functions)
-_v04 = _load_extension("_v04_expansion")  # noqa: E402
+_v04 = _load_extension("_v04_expansion")
 
-# v0.5 expansion: external adapters. Adapters subprocess into
-# Volatility 3, MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser, YARA, and
-# Plaso. Wrapped in read-only EVIDENCE_ROOT sandbox + SHA-256 audit + timeout
-# guards. Adapters fail loudly via SiftToolNotFoundError when their tool isn't
-# on PATH; the agent is expected to fall back to native dfir_mcp
-# implementations in that case. Importing the subpackage triggers @tool
-# registration for ~22 wrappers.
-_sift = _load_extension("sift_adapters")  # noqa: E402
+_sift = _load_extension("sift_adapters")
 
-# v0.5 expansion: supply-chain attack IOC sweeps (6 functions).
-# Cross-platform port of the macOS-only supply_chain module from
-# yushin-mac-artifact-collector. Targets .pth file persistence (litellm 2026-03),
-# PyPI typosquatting, Node.js install hooks, backdoor persistence locations,
-# credential file access timing, and shell-history C2 patterns.
-# MITRE ATT&CK: T1195.002, T1547, T1552, T1059.006.
-_v05_sc = _load_extension("_v05_supply_chain")  # noqa: E402
+_v05_sc = _load_extension("_v05_supply_chain")
 
-# v0.6 expansion: macOS quarantine + Linux cron + DNS tunneling (3 functions).
-# Adds T1204 download provenance (Sarah Edwards QuarantineV2), T1053.003 cron
-# enumeration with attacker-pattern flagging, and TA0011/T1071.004 DNS C2
-# detection (entropy + volume + tool signatures). DNS detection opens
-# Command-and-Control coverage that was Phase 2 in earlier releases.
-_v06 = _load_extension("_v06_macos_linux")  # noqa: E402
+_v06 = _load_extension("_v06_macos_linux")
 
-# v0.7 expansion: Sigma detection-rule matcher (1 function). Applies the
-# consolidated, versioned rule pack in dfir_sigma/ against parsed events so the
-# agent can corroborate a classification with a detection signature. Rules are
-# general behavioural patterns sourced from / modelled on SigmaHQ — not case
-# answers. Importing registers the match_sigma_rules @tool.
-_v07 = _load_extension("_v07_sigma")  # noqa: E402
+_v07 = _load_extension("_v07_sigma")
 
 _jsonl = _load_extension("_jsonl")
+
+_artifacts = _load_extension("_artifacts")
+_collections = _load_extension("_collections")
+_timeline = _load_extension("_timeline")
+_platforms = _load_extension("_platforms")
+_windows = _load_extension("_windows")
+_offline = _load_extension("_offline")

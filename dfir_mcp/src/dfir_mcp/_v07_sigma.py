@@ -1,5 +1,3 @@
-"""Corroborate event observations with the public pack's supported Sigma subset."""
-
 from __future__ import annotations
 
 import hashlib
@@ -50,7 +48,6 @@ def _field_matches(event, field, expected):
 
 
 def _compile(detection):
-    """Validate the entire expression once, including unused OR branches."""
     if not isinstance(detection, dict):
         raise TypeError("Expected a detection map")
     condition = detection.get("condition")
@@ -148,7 +145,6 @@ def _load_rules():
 
 
 def _decode(raw):
-    # Import lazily so the package's extension loader owns registration.
     from ._jsonl import (
         _bounded_integer,
         _finite_number,
@@ -166,7 +162,6 @@ def _decode(raw):
 
 
 def _fits_output(result):
-    # Avoid building a large indented string from nested, untrusted records.
     remaining = _MAX_OUTPUT
     try:
         for chunk in json.JSONEncoder(indent=2, default=str).iterencode(result):
@@ -179,7 +174,6 @@ def _fits_output(result):
 
 
 def _records(data, clipped, limit, line, digest, result):
-    """Yield raw event objects with independently derived source coordinates."""
     if line is None and data.lstrip().startswith(b"["):
         if clipped:
             raise ValueError("array_byte_limit")
@@ -293,7 +287,6 @@ def match_sigma_rules(
             data[:_MAX_BYTES], len(data) > _MAX_BYTES, limit, line, line_sha256, result
         )
         for event, reference in records:
-            # Use the real event, never the projected fields sent by the client.
             normalized = event.copy()
             nested = event.get("Event")
             system = nested.get("System") if isinstance(nested, dict) else None

@@ -1,5 +1,3 @@
-"""Local intake and opt-in model analysis of a prepared evidence directory."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,6 +21,39 @@ class Inventory:
     size_bytes: int
     preview: list[str]
     metadata_sha256: str
+    suggested_tools: dict[str, int]
+
+
+_ROUTES = {
+    ".evtx": ("parse_evtx",),
+    ".lnk": ("parse_lnk_files",),
+    ".pcap": ("pcap_capture_info", "pcap_protocol_hierarchy"),
+    ".pcapng": ("pcap_capture_info", "pcap_protocol_hierarchy"),
+    ".jsonl": ("parse_jsonl_events", "report_log_coverage"),
+    ".ndjson": ("parse_jsonl_events", "report_log_coverage"),
+    ".service": ("parse_systemd_units",),
+    ".timer": ("parse_systemd_units",),
+    ".eml": ("parse_email_archive",),
+    ".mbox": ("parse_email_archive",),
+    ".pf": ("parse_prefetch",),
+    "consolehost_history.txt": ("parse_powershell_history",),
+    "ntuser.dat": ("parse_userassist", "parse_shellbags"),
+    "system": ("list_windows_services", "get_windows_system_info"),
+    "software": ("get_windows_system_info",),
+    "sam": ("parse_sam_accounts",),
+    "$mft": ("extract_mft_timeline",),
+    "$j": ("parse_usn_journal",),
+    "mft.csv": ("extract_mft_timeline",),
+    "cloudtrail.json": ("analyze_aws_cloudtrail",),
+    "access.log": ("analyze_web_access_log",),
+}
+
+
+def suggested(path: Path) -> tuple[str, ...]:
+    label = path.name.casefold()
+    if label.startswith("$i") and len(label) >= 8:
+        return ("parse_recycle_bin",)
+    return _ROUTES.get(label, _ROUTES.get(path.suffix.casefold(), ()))
 
 
 def _fail(exc: OSError) -> None:
@@ -30,9 +61,9 @@ def _fail(exc: OSError) -> None:
 
 
 def inventory(root: Path) -> Inventory:
-    """Check the tree without opening evidence. The digest covers metadata only."""
     count = size = 0
     preview: list[str] = []
+    counts: Counter[str] = Counter()
     digest = hashlib.sha256()
     for parent, dirs, files in os.walk(root, onerror=_fail):
         dirs.sort()
@@ -47,17 +78,27 @@ def inventory(root: Path) -> Inventory:
             rel = path.relative_to(root).as_posix()
             digest.update(
                 json.dumps(
-                    [rel, info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino]
+                    [
+                        rel,
+                        info.st_size,
+                        info.st_mtime_ns,
+                        info.st_dev,
+                        info.st_ino,
+                        info.st_ctime_ns,
+                    ]
                 ).encode()
                 + b"\n"
             )
+            counts.update(suggested(path))
             count += 1
             size += info.st_size
             if count <= 200:
                 preview.append(rel)
     if not count:
         raise ValueError("Empty evidence directory")
-    return Inventory(count, size, preview, digest.hexdigest())
+    return Inventory(
+        count, size, preview, digest.hexdigest(), dict(sorted(counts.items()))
+    )
 
 
 def _paths(evidence: Path, output: Path, label: str) -> tuple[Path, Path]:
@@ -138,6 +179,7 @@ async def run(
         "review_model": reviewer,
         "metadata_sha256": inputs.metadata_sha256,
         "file_count": inputs.files,
+        "suggested_tools": inputs.suggested_tools,
         "status": "incomplete",
         "stage": "analyst",
     }
@@ -148,6 +190,7 @@ async def run(
     _save(folder, "summary.json", summary)
     source = {
         "files": inputs.preview,
+        "suggested_tools": inputs.suggested_tools,
         "total_files": inputs.files,
         "inventory_truncated": inputs.files > len(inputs.preview),
     }
@@ -191,6 +234,8 @@ async def run(
             raise ValueError("Evidence metadata changed during review")
         if primary.model.casefold() == review.model.casefold():
             raise ValueError("Both model IDs resolved to the same model")
+        if primary.catalog_sha256 != review.catalog_sha256:
+            raise ValueError("Tool declarations changed between passes")
         rows = reconcile(rows, review)
         summary["reviewer"] = review.summary()
     supported = [r for r in rows if r["status"] == "corroborated"]
@@ -289,8 +334,7 @@ def investigate(
                     client=client,
                 )
             )
-    except Exception as exc:  # noqa: BLE001
-        # Provider and parser errors can include request headers or evidence.
+    except Exception as exc:
         print(
             f"Investigation incomplete ({type(exc).__name__}). "
             "Check dependencies, provider access and the last recorded stage.",

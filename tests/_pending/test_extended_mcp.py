@@ -1,7 +1,3 @@
-"""Tests for the extended surface added in the breadth/depth expansion:
-  parse_evtx, volatility_summary, parse_knowledgec,
-  parse_fsevents, parse_unified_log, duckdb_timeline_correlate,
-  and the MCP stdio server (dfir_mcp.server)."""
 import json
 import os
 import subprocess
@@ -10,12 +6,6 @@ from pathlib import Path
 
 import pytest
 
-# Phase-2 surface (parse_evtx, volatility_summary, parse_knowledgec, parse_fsevents,
-# parse_unified_log, duckdb_timeline_correlate, the MCP stdio server) is NOT
-# implemented yet. These tests live here as the spec for that future work, but they
-# must never fail a run. The repo-root config already excludes _pending via
-# pytest.ini `norecursedirs`; this module-level skip additionally covers the case
-# where the file is collected directly or from outside the repo root.
 pytestmark = pytest.mark.skip(
     reason="Phase-2 functions not yet implemented (tracked for a future release)"
 )
@@ -30,7 +20,7 @@ from dfir_mcp import call_tool, list_tools
 def test_parse_evtx_filters_by_event_id_and_window():
     r = call_tool("parse_evtx", {
         "evtx_path": "logs/security_sample.evtx",
-        "event_ids": [4688, 4698],  # Process + Scheduled task creation
+        "event_ids": [4688, 4698],
         "start": "2026-03-15 14:00:00",
         "end":   "2026-03-15 15:00:00",
     })
@@ -94,7 +84,6 @@ def test_duckdb_correlate_joins_evtx_and_fsevents():
         "window_seconds": 300,
     })
     assert r.get("pair_count", 0) > 0, f"DuckDB found no correlations: {r}"
-    # A 4698 task registration at 14:22:03 + fsevent 14:22:50 -> 47s apart, should pair
     deltas = [p["delta_seconds"] for p in r["pairs"]]
     assert min(deltas) <= 300
 
@@ -120,7 +109,6 @@ def test_mcp_stdio_server_handles_initialize_and_tools_list():
     tools_resp = json.loads(lines[1])
     assert init_resp["result"]["serverInfo"]["name"] == "dfir-mcp"
     tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
-    # All 13 functions present: 7 from before + 6 new
     assert len(tool_names) == 13, f"expected 13 tools, got {tool_names}"
     for expected in ["get_amcache", "match_sigma_rules",
                      "parse_evtx", "volatility_summary",

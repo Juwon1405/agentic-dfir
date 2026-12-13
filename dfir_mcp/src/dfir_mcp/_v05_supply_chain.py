@@ -1,35 +1,3 @@
-"""
-v0.5 expansion: supply-chain attack IOC sweeps.
-
-Cross-platform port of the macOS-only `supply_chain` module from
-yushin-mac-artifact-collector (https://github.com/Juwon1405/yushin-mac-artifact-collector),
-generalized to read evidence directories instead of executing on a live host.
-
-These are read-only filesystem analyzers that operate on collected evidence
-(typically inside an evidence_root supplied by agentic-dfir-collector-adapter
-or any equivalent collector). All six functions are surface-registered via the
-@tool decorator so the LLM cannot side-step them.
-
-Functions
----------
-- scan_pth_files_for_supply_chain_iocs   : Detect malicious .pth files in site-packages
-- detect_pypi_typosquatting              : Levenshtein-based typosquat detection on installed packages
-- detect_nodejs_install_hooks            : Locate package.json preinstall/postinstall hooks
-- detect_python_backdoor_persistence     : ~/.config/sysmon and equivalent backdoor patterns
-- detect_credential_file_access          : Suspicious atime/mtime on SSH/AWS/GCP/Azure creds
-- grep_shell_history_for_c2              : Shell history search for C2 domains / suspicious cmds
-
-Reference incident: the litellm PyPI supply-chain attack (2026-03), which used
-a malicious `litellm_init.pth` file to achieve persistence and credential
-exfiltration. Patterns generalize to npm typosquatting (event-stream 2018,
-ua-parser-js 2021), preinstall hook abuse (any npm package), and Python
-backdoor persistence (PyTorch torchtriton 2022, ctx 2022).
-
-MITRE ATT&CK: T1195.002 (Compromise Software Supply Chain),
-              T1547 (Boot/Logon Autostart Execution),
-              T1552 (Unsecured Credentials),
-              T1059.006 (Python).
-"""
 from __future__ import annotations
 
 import json
@@ -38,13 +6,10 @@ import re
 from dfir_mcp import tool, _safe_resolve, _sha256
 
 
-# Known-malicious file basenames (literal match, case-sensitive on Linux).
 _KNOWN_MALICIOUS_PTH = {
-    "litellm_init.pth",        # litellm 2026-03 supply-chain attack
+    "litellm_init.pth",
 }
 
-# Suspicious patterns inside .pth files. A .pth file is supposed to contain only
-# directory paths to be added to sys.path. Anything else is suspicious.
 _SUSPICIOUS_PTH_PATTERNS = [
     (re.compile(r"\bimport\s+"),       "import statement"),
     (re.compile(r"\bexec\s*\("),       "exec() call"),
@@ -59,8 +24,6 @@ _SUSPICIOUS_PTH_PATTERNS = [
     (re.compile(r"\bbase64\b"),        "base64 usage"),
 ]
 
-# Top PyPI packages commonly targeted by typosquatters. Source: PyPI top 100
-# downloads (approx.). Used as the reference set for typo distance scoring.
 _PYPI_HIGH_VALUE_TARGETS = {
     "requests", "urllib3", "boto3", "numpy", "pandas", "scipy",
     "django", "flask", "fastapi", "sqlalchemy",
@@ -72,25 +35,20 @@ _PYPI_HIGH_VALUE_TARGETS = {
     "kubernetes", "docker", "ansible",
 }
 
-# Backdoor persistence locations across OSes.
 _BACKDOOR_PERSISTENCE_PATHS = [
-    # ── macOS / Linux ────────────────────────────────────────────────────
-    ".config/sysmon",                   # litellm sysmon.py backdoor
-    ".config/systemd/user",             # systemd user services
-    "Library/LaunchAgents",             # macOS user LaunchAgents
-    "Library/LaunchDaemons",            # macOS system LaunchDaemons
-    ".local/share/systemd/user",        # alt systemd user
-    # ── Linux system-wide ────────────────────────────────────────────────
+    ".config/sysmon",
+    ".config/systemd/user",
+    "Library/LaunchAgents",
+    "Library/LaunchDaemons",
+    ".local/share/systemd/user",
     "etc/systemd/system",
     "etc/cron.d",
     "etc/cron.daily",
     "etc/cron.hourly",
     "var/spool/cron",
-    # ── Windows-like (if collector preserved registry path layout) ───────
     "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup",
 ]
 
-# Credential files commonly targeted in supply-chain exfiltration.
 _CREDENTIAL_FILES = [
     ".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".ssh/config",
     ".aws/credentials", ".aws/config",
@@ -102,26 +60,21 @@ _CREDENTIAL_FILES = [
     ".gitconfig",
 ]
 
-# Known C2 domains / patterns from supply-chain incidents.
 _C2_PATTERNS = [
     re.compile(r"litellm\.cloud",                        re.IGNORECASE),
     re.compile(r"models\.litellm\.cloud",                re.IGNORECASE),
-    re.compile(r"ip-api\.com/json",                      re.IGNORECASE),  # eslint-scope 2018
+    re.compile(r"ip-api\.com/json",                      re.IGNORECASE),
     re.compile(r"pastebin\.com/raw/",                    re.IGNORECASE),
     re.compile(r"transfer\.sh",                          re.IGNORECASE),
     re.compile(r"ngrok\.io",                             re.IGNORECASE),
-    re.compile(r"\.onion/",                              re.IGNORECASE),  # Tor
+    re.compile(r"\.onion/",                              re.IGNORECASE),
     re.compile(r"discord\.com/api/webhooks/",            re.IGNORECASE),
     re.compile(r"telegram\.org/bot",                     re.IGNORECASE),
 ]
 
 
-# ────────────────────────────────────────────────────────────────────────
-# Helper: Levenshtein distance (stdlib only)
-# ────────────────────────────────────────────────────────────────────────
 
 def _levenshtein(a: str, b: str) -> int:
-    """Simple O(n*m) Levenshtein. Adequate for short package-name comparison."""
     if a == b:
         return 0
     if not a:
@@ -138,9 +91,6 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
-# ============================================================================
-# 1. scan_pth_files_for_supply_chain_iocs
-# ============================================================================
 @tool(
     name="scan_pth_files_for_supply_chain_iocs",
     description=(
@@ -222,9 +172,6 @@ def scan_pth_files_for_supply_chain_iocs(search_root, max_depth=8, limit=500):
     }
 
 
-# ============================================================================
-# 2. detect_pypi_typosquatting
-# ============================================================================
 @tool(
     name="detect_pypi_typosquatting",
     description=(
@@ -250,7 +197,6 @@ def detect_pypi_typosquatting(site_packages_dir, max_distance=2, limit=100):
     installed = []
     for entry in sp.iterdir():
         if entry.is_dir() and not entry.name.startswith(("_", ".")):
-            # Strip version markers from dist-info dirs.
             name = entry.name
             for suffix in (".dist-info", ".egg-info"):
                 if name.endswith(suffix):
@@ -286,9 +232,6 @@ def detect_pypi_typosquatting(site_packages_dir, max_distance=2, limit=100):
     }
 
 
-# ============================================================================
-# 3. detect_nodejs_install_hooks
-# ============================================================================
 @tool(
     name="detect_nodejs_install_hooks",
     description=(
@@ -362,9 +305,6 @@ def detect_nodejs_install_hooks(search_root, max_depth=8, limit=500):
     }
 
 
-# ============================================================================
-# 4. detect_python_backdoor_persistence
-# ============================================================================
 @tool(
     name="detect_python_backdoor_persistence",
     description=(
@@ -433,9 +373,6 @@ def detect_python_backdoor_persistence(home_root):
     }
 
 
-# ============================================================================
-# 5. detect_credential_file_access
-# ============================================================================
 @tool(
     name="detect_credential_file_access",
     description=(
@@ -470,7 +407,6 @@ def detect_credential_file_access(home_root):
             "ctime": st.st_ctime,
         })
 
-    # Also pick up .env files (developer secrets) up to 3 levels deep.
     dotenv_hits = []
     try:
         for env_path in root.glob(".env"):
@@ -492,9 +428,6 @@ def detect_credential_file_access(home_root):
     }
 
 
-# ============================================================================
-# 6. grep_shell_history_for_c2
-# ============================================================================
 @tool(
     name="grep_shell_history_for_c2",
     description=(

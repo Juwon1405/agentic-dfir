@@ -31,8 +31,6 @@ for pkg in ("dfir_audit", "dfir_mcp", "dfir_agent", "dfir_corr"):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-# (display name, binary, env override var, adapter module, which-tools it powers)
-# Mirrors the _which(...) calls in each adapter; keep in sync if adapters change.
 TOOLS = [
     ("YARA",          "yara",            "DFIR_YARA_BIN",          "yara",
      "sift_yara_scan_file, sift_yara_scan_dir"),
@@ -52,14 +50,20 @@ TOOLS = [
      "sift_recmd_run_batch, sift_recmd_query_key"),
     ("AmcacheParser", "AmcacheParser",   "DFIR_AMCACHEPARSER_BIN", "amcacheparser",
      "sift_amcacheparser_parse"),
+    ("Sleuth Kit mmls", "mmls", None, "_offline", "sift_tsk_partition_table"),
+    ("Sleuth Kit fls", "fls", None, "_offline", "sift_tsk_fls_list"),
+    ("Sleuth Kit icat", "icat", None, "_offline", "sift_tsk_icat_extract"),
+    ("Sleuth Kit fsstat", "fsstat", None, "_offline", "sift_tsk_fs_stat"),
+    ("TShark", "tshark", None, "_offline",
+     ("pcap_conversations, pcap_dns_queries, pcap_http_requests, "
+      "pcap_protocol_hierarchy, pcap_tls_handshakes")),
+    ("Capinfos", "capinfos", None, "_offline", "pcap_capture_info"),
 ]
 
 
 def _resolve(binary: str, env_var: str):
-    """Use the adapters' own resolver so env overrides are honored. Falls back
-    to a plain PATH lookup if _common can't be imported for any reason."""
     try:
-        from dfir_mcp.sift_adapters._common import _which, SiftToolNotFoundError
+        from dfir_mcp.sift_adapters._common import SiftToolNotFoundError, _which
         try:
             return _which(binary, env_var=env_var), None
         except SiftToolNotFoundError as e:
@@ -67,6 +71,26 @@ def _resolve(binary: str, env_var: str):
     except Exception:
         found = shutil.which(binary)
         return (found, None) if found else (None, f"{binary} not on PATH")
+
+
+def inventory() -> list[dict]:
+    try:
+        from dfir_mcp._offline import _executable
+    except ImportError:
+        _executable = None
+
+    results = []
+    for disp, binary, env_var, module, powers in TOOLS:
+        if module == "_offline":
+            path = _executable(binary) if _executable else None
+        else:
+            path, _ = _resolve(binary, env_var)
+        results.append({
+            "tool": disp, "binary": binary, "env_var": env_var,
+            "adapter": module, "powers": powers,
+            "available": path is not None, "path": path,
+        })
+    return results
 
 
 def main() -> int:
@@ -77,15 +101,7 @@ def main() -> int:
                     help="exit 1 if any tool is missing")
     args = ap.parse_args()
 
-    results = []
-    for disp, binary, env_var, module, powers in TOOLS:
-        path, err = _resolve(binary, env_var)
-        results.append({
-            "tool": disp, "binary": binary, "env_var": env_var,
-            "adapter": module, "powers": powers,
-            "available": path is not None, "path": path,
-        })
-
+    results = inventory()
     available = sum(1 for r in results if r["available"])
     total = len(results)
 
@@ -104,7 +120,10 @@ def main() -> int:
                 detail = r["path"]
             else:
                 status = "MISSING"
-                detail = f"{r['binary']} (set {r['env_var']} or add to PATH)"
+                if r["env_var"]:
+                    detail = f"{r['binary']} (set {r['env_var']} or add to PATH)"
+                else:
+                    detail = f"{r['binary']} (use an absolute PATH directory outside evidence)"
             print(f"{r['tool']:<22} {status:<12} {detail}")
         print()
         missing = [r for r in results if not r["available"]]
@@ -116,8 +135,8 @@ def main() -> int:
             print()
             print("Set up optional tools on the analysis host.")
             print("  - Review the full setup steps in scripts/install.sh.")
-            print("  - Or point an env var at an existing binary, e.g.")
-            print("    export DFIR_YARA_BIN=/usr/local/bin/yara")
+            if any(row["env_var"] for row in missing):
+                print("  - Set a listed environment override to an existing executable.")
         else:
             print("All listed binary paths resolved. No adapter was executed.")
 

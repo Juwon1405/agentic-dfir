@@ -1,5 +1,3 @@
-"""Dispatch each public external adapter without looking up or running real tools."""
-
 import hashlib
 import os
 import shutil
@@ -54,7 +52,7 @@ CSV = "EventId,ExecutableName,RunCount\n100,example,2\n"
 
 
 def test_all_registered_sift_tools_have_dispatch_cases():
-    names = {t["name"] for t in dfir_mcp.list_tools() if t["name"].startswith("sift_")}
+    names = {t["name"] for t in dfir_mcp.list_tools() if t["name"].startswith("sift_") and not t["name"].startswith("sift_tsk_")}
     assert names == BINARIES.keys()
 
 

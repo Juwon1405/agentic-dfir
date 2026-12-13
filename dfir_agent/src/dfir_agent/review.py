@@ -1,8 +1,7 @@
-"""Evidence references for one analyst session and a separate challenge pass."""
-
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -25,7 +24,6 @@ def _unique_object(pairs: list[tuple]) -> dict:
 
 
 def parse_report(text: str) -> dict:
-    """Do not turn truncated output or missing reports into a clean result."""
     payload = text.strip().removeprefix("REPORT:").strip()
     if payload.startswith(("```json", "```\n")) and payload.endswith("```"):
         payload = payload.split("\n", 1)[-1][:-3].strip()
@@ -53,6 +51,7 @@ class Record:
     audit_id: str
     tool: str
     visible: str
+    source_sha256: str | None = None
 
 
 @dataclass
@@ -63,6 +62,8 @@ class Pass:
     usage: dict = field(default_factory=dict)
     iterations: int = 0
     attempts: int = 0
+    catalog_sha256: str = ""
+    partial_calls: int = 0
 
     def summary(self) -> dict:
         return {
@@ -70,6 +71,9 @@ class Pass:
             "iterations": self.iterations,
             "usage": self.usage,
             "tool_attempts": self.attempts,
+            "tool_catalog_sha256": self.catalog_sha256,
+            "partial_calls": self.partial_calls,
+            "tools_with_results": sorted({r.tool for r in self.records.values()}),
             "usable_results": len(self.records),
             "limitations": self.report["limitations"],
         }
@@ -96,16 +100,31 @@ def _usable(value: object) -> bool:
     return isinstance(value, (dict, list))
 
 
-class LoggedTools:
-    """Record every attempted call. Only successful, visible output can be cited."""
+def _relative(value, root):
+    if isinstance(value, str):
+        if value == root:
+            return "."
+        if value.startswith(root + "/"):
+            return value[len(root) + 1 :]
+    if isinstance(value, list):
+        return [_relative(x, root) for x in value]
+    if isinstance(value, dict):
+        return {k: _relative(v, root) for k, v in value.items()}
+    return value
 
-    def __init__(self, session, state: live.LiveRunState, prefix: str):
+
+class LoggedTools:
+    def __init__(
+        self, session, state: live.LiveRunState, prefix: str, root: Path | None = None
+    ):
+        self.root = root
         self.session = session
         self.state = state
         self.prefix = prefix
         self.logger = AuditLogger(state.out_dir / "audit.jsonl", run_id=state.case)
         self.records: dict[str, Record] = {}
         self.count = 0
+        self.partial_calls = 0
 
     async def call_tool(self, name: str, arguments: dict):
         if self.count >= self.state.max_iterations * 4:
@@ -115,7 +134,6 @@ class LoggedTools:
         label = ref + "\n"
         ok = False
         if name == "match_sigma_rules" and isinstance(arguments, dict):
-            # The raw-event option is reserved for direct, local callers.
             arguments = {**arguments, "include_event": False}
         try:
             result = await asyncio.wait_for(
@@ -123,12 +141,26 @@ class LoggedTools:
             )
             text = result.content[0].text
             value = json.loads(text)
+            if isinstance(value, dict) and name == "sift_tsk_icat_extract":
+                value.pop("preview_base64", None)
+                text = json.dumps(value, indent=2)
+            if self.root:
+                value = _relative(value, str(self.root))
+                text = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2)
             ok = not getattr(result, "isError", False) and _usable(value)
+            if isinstance(value, dict):
+                if value.get("valid") is False:
+                    ok = False
+                if value.get("records") == [] and name != "report_log_coverage":
+                    ok = False
+                if name == "report_log_coverage" and not value.get("dated"):
+                    ok = False
             if name == "parse_jsonl_events" and not value.get("events"):
                 ok = False
             if name == "match_sigma_rules" and not value.get("matches"):
                 ok = False
-        except Exception as exc:  # noqa: BLE001 - external tool error without details
+        except Exception as exc:
+            ok = False
             value = {"error": type(exc).__name__}
             text = json.dumps(value)
         try:
@@ -136,14 +168,31 @@ class LoggedTools:
                 name, arguments, value, self.state.iteration, 0, 0
             )
             visible = text[: live._MCP_RESULT_CHAR_CAP - len(label)]
+            payload = value if isinstance(value, dict) else {}
+            source = payload.get("source")
+            sha = source.get("sha256") if isinstance(source, dict) else None
+            if not isinstance(sha, str) or not re.fullmatch("[a-fA-F0-9]{64}", sha):
+                sha = None
+            elif sha:
+                sha = sha.lower()
+            partial = bool(
+                len(visible) < len(text)
+                or payload.get("truncated")
+                or payload.get("more_lines")
+                or payload.get("cursor_next") is not None
+                or payload.get("complete") is False
+            )
+            self.partial_calls += int(partial)
             if ok:
-                self.records[ref] = Record(audit_id, name, visible)
+                self.records[ref] = Record(audit_id, name, visible, sha)
             entry = {
                 "call": ref,
                 "audit_id": audit_id,
                 "tool": name,
                 "usable": ok,
                 "truncated": len(visible) < len(text),
+                "partial": partial,
+                "source_sha256": sha,
             }
             with (self.state.out_dir / "calls.jsonl").open(
                 "a", encoding="utf-8"
@@ -180,12 +229,19 @@ def citations(row: dict, records: dict[str, Record]) -> list[dict]:
             not item
             or not isinstance(quote, str)
             or not 8 <= len(quote.strip()) <= 300
-            or "\n" in quote
+            or len(quote.splitlines()) != 1
+            or any(c in quote for c in "\r\n")
             or quote not in item.visible
         ):
             return []
         verified.append(
-            {"call": call, "audit_id": item.audit_id, "tool": item.tool, "quote": quote}
+            {
+                "call": call,
+                "audit_id": item.audit_id,
+                "tool": item.tool,
+                "quote": quote,
+                "source_sha256": item.source_sha256,
+            }
         )
     return verified
 
@@ -238,12 +294,23 @@ def reconcile(rows: list[dict], review: Pass) -> list[dict]:
             if refs
             else "insufficient"
         )
+        first = {ref.get("source_sha256") for ref in row["citations"]} - {None}
+        second = {ref.get("source_sha256") for ref in refs} - {None}
+        if not first or not second:
+            comparison = "unverified"
+        elif second - first:
+            comparison = "different_content"
+        else:
+            comparison = "same_content"
+        if status == "corroborated" and comparison != "different_content":
+            status = "insufficient"
         result.append(
             {
                 **row,
                 "status": status,
                 "review": {
                     "reason": item["reason"],
+                    "source_comparison": comparison,
                     "citations": refs,
                     "verdict": verdict,
                 },
@@ -266,7 +333,6 @@ async def run_pass(
 ) -> Pass:
     output.mkdir(mode=0o700)
     state = live.LiveRunState(case=case_id, out_dir=output, max_iterations=iterations)
-    # Never give the parser process the model key or arbitrary inherited credentials.
     source = Path(__file__).resolve().parents[3]
     derived = output / "derived"
     derived.mkdir(mode=0o700)
@@ -292,12 +358,23 @@ async def run_pass(
             }
             for t in (await session.list_tools()).tools
         ]
+        catalog = hashlib.sha256(
+            json.dumps(
+                sorted(specs, key=lambda s: s["name"]),
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
         for spec in specs:
             if spec["name"] == "match_sigma_rules":
                 spec["input_schema"]["properties"]["include_event"] = {
-                    "type": "boolean", "enum": [False], "default": False
+                    "type": "boolean",
+                    "enum": [False],
+                    "default": False,
                 }
-        tools = LoggedTools(session, state, "A" if role == "analyst" else "R")
+        tools = LoggedTools(
+            session, state, "A" if role == "analyst" else "R", root=root
+        )
         text = await live._run_with_real_claude(
             brief,
             state,
@@ -327,4 +404,6 @@ async def run_pass(
         usage,
         state.iteration,
         tools.count,
+        catalog,
+        tools.partial_calls,
     )

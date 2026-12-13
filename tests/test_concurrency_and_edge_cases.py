@@ -1,24 +1,3 @@
-"""
-Concurrency and edge-case input tests added in v0.4.1.
-
-Two classes of issue surfaced during the post-v0.4 QA pass:
-
-  1. AuditLogger.log() had a race condition. Concurrent callers
-     could read the same _prev_hash, compute different entry_hashes,
-     and append both — chain validation then fails because the
-     second entry's prev_hash doesn't match its file-position
-     predecessor's entry_hash. Fixed by per-instance threading.Lock
-     around the prev_hash read / hash compute / file append /
-     prev_hash update critical section.
-
-  2. _safe_resolve() would raise unwrapped OSError on
-     File-name-too-long and similar OS-level path errors instead of
-     the architectural PathTraversalAttempt exception. Fixed by
-     catching OSError inside resolve() and re-raising as
-     PathTraversalAttempt.
-
-Both have explicit test coverage now so regression is visible.
-"""
 from __future__ import annotations
 import os
 import subprocess
@@ -37,7 +16,6 @@ from dfir_mcp import _safe_resolve, PathTraversalAttempt
 
 
 def test_concurrent_writes_preserve_chain():
-    """50 threads × 20 calls each must produce a valid chain."""
     tmp = Path(tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False).name)
     log = AuditLogger(str(tmp))
 
@@ -61,18 +39,16 @@ def test_concurrent_writes_preserve_chain():
 
 
 def test_safe_resolve_rejects_too_long_paths():
-    """Paths over 1024 chars should be rejected with PathTraversalAttempt, not OSError."""
     long_path = "x" * 2000
     try:
         _safe_resolve(long_path)
         assert False, "should have raised PathTraversalAttempt"
     except PathTraversalAttempt:
-        pass  # expected
+        pass
     print("test_safe_resolve_rejects_too_long_paths ... OK")
 
 
 def test_safe_resolve_rejects_non_string_inputs():
-    """None / list / int / empty must all raise PathTraversalAttempt."""
     for bad in (None, [], 42, "", "   x"[:0]):
         try:
             _safe_resolve(bad)

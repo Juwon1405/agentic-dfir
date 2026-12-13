@@ -13,7 +13,7 @@
 
 # Agentic-DFIR
 
-**Version 3.0.0** | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
+**Version 3.1.0** | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
 
 Agentic-DFIR helps digital forensics and incident response teams examine
 collected evidence with read-only tools.
@@ -22,6 +22,19 @@ Start with a local check. For a live investigation, one model follows a
 playbook and proposes findings. A second model checks those claims against
 the evidence in a fresh tool session. An analyst decides what the evidence
 establishes.
+
+## Evidence you can examine
+
+The [MCP reference](./docs/mcp-reference.md) lists **120 tools**. The 85 native tools read local files. The 35 external adapters include six for packet captures. Install only the programs needed for the artifacts in your case.
+
+| Start with | What to check |
+| --- | --- |
+| [Windows artifacts](./docs/windows-artifacts.md) | Event records, shortcuts, user activity and file system changes |
+| [Platform exports](./docs/platform-artifacts.md) | macOS logs, Linux services, cloud events and software inventory |
+| [Collections and timelines](./docs/collection-analysis.md) | File inventory, NTFS records, message headers and web log coverage |
+| [Packet captures and disk images](./docs/offline-adapters.md) | Saved network traffic, partitions and files on raw images |
+
+The reviewer must cite a file with a different content hash to support a finding. Two copies of one artifact cannot meet that requirement. Verify the origin and meaning of each record before drawing a conclusion.
 
 ## Quick start
 
@@ -38,7 +51,7 @@ python3 analyze.py --version
 python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Check that the version command prints `Agentic-DFIR 3.0.0`. Replace
+Check that the version command prints `Agentic-DFIR 3.1.0`. Replace
 `/path/to/evidence` with a prepared, read-only evidence directory.
 
 Preflight runs locally without an API key. Running `python3 analyze.py` on its
@@ -102,7 +115,7 @@ The [documentation index](./docs/README.md) links to the guides and package refe
 |---|---|---|
 | Start here | [Documentation index](./docs/README.md) | Every page in `docs/`, grouped, with a one-line description each. |
 | | [Quick start](./docs/QUICKSTART.md) | Check a prepared directory, run a live investigation, or try the offline demo. |
-| | [Migrate to 3.0.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
+| | [Migrate to 3.1.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
 | | [Investigations](./docs/investigations.md) | Review proposed findings, check citations and interpret the results. |
 | | [Overview](./docs/overview.md) | How the agent examines evidence and checks competing explanations. |
 | | [Operator guide](./docs/operator-guide.md) | Install, requirements, evidence-mounting discipline, both run modes, reading and verifying the output, running the tests. |

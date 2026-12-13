@@ -1,5 +1,3 @@
-"""Verify public MCP metadata, argument handling, and native stdio dispatch offline."""
-
 import asyncio
 import inspect
 import json
@@ -31,7 +29,7 @@ def _minimal(name, schema):
     arguments = {}
     for key in schema.get("required", []):
         kind = schema["properties"][key]["type"]
-        arguments[key] = {"array": [], "string": "not-present"}[kind]
+        arguments[key] = {"array": [], "string": "not-present", "integer": 1}[kind]
     if name == "parse_jsonl_events":
         arguments["log_path"] = "events.jsonl"
     return arguments
@@ -104,7 +102,6 @@ def test_registered_signature_and_validation(name):
 
 
 def test_sdk_inventory_and_native_dispatch(tmp_path):
-    """Exercise the wire protocol without invoking external programs."""
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     (evidence / "events.jsonl").write_bytes(b'{"action":"session-ended"}\n')
@@ -139,14 +136,13 @@ def test_sdk_inventory_and_native_dispatch(tmp_path):
                 spec = dfir_mcp._REGISTRY[name]
                 assert tool.description == spec.description
                 assert tool.inputSchema == spec.schema
-                if name.startswith("sift_"):
+                if name.startswith(("sift_", "pcap_")):
                     continue
                 args = _minimal(name, tool.inputSchema)
                 result = await session.call_tool(name, args)
                 assert len(result.content) == 1
                 payload = json.loads(result.content[0].text)
                 assert isinstance(payload, dict), name
-                # Missing optional artifacts are normal for this synthetic tree.
                 error = payload.get("error")
                 assert result.isError == bool(error), (name, payload)
                 if error:

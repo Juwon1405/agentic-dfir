@@ -37,7 +37,7 @@ The property that an audit chain re-validates from scratch: every entry's `prev_
 
 ### Contradiction (UNRESOLVED / RESOLVED)
 
-When two artifacts disagree about a fact — e.g. auth log says the event happened at T, the MFT says the profile was timestomped 74 seconds earlier. `dfir-corr` returns it as a record with `status: "UNRESOLVED"` and never auto-resolves it; the agent must either run additional calls that resolve it or report the finding as unresolved with both sources cited. Mechanical, not subjective.
+A disagreement between observations. Check the original records, event semantics, timestamps and clock offsets. Preserve unresolved differences with citations to both sources.
 
 ### Derived root
 
@@ -71,6 +71,10 @@ YAML sequencing rules. Operator-tunable. Decides what the agent calls next given
 
 `DFIR_EVIDENCE_ROOT` env var. The directory the agent reads from. Mounted read-only by the operator (Layer 3 defense). All MCP functions route file paths through `_safe_resolve`, which canonicalizes and rejects anything outside this root.
 
+### EVTX
+
+A binary Windows event log. A record ID identifies a log entry. The event ID describes the kind of event reported by a provider. Native header parsing returns the record ID. Use a decoded export for the event ID.
+
 ### Finding
 
 A claim the agent emits in its final report, e.g. "USB Kingston DataTraveler inserted at 14:22:18 UTC". Each finding cites the `audit_id`s of the supporting MCP calls, so it can be traced back to the logged calls with `dfir_audit trace`. Finding IDs look like `F-001`, `F-013`.
@@ -94,6 +98,10 @@ Run the agent connected to a real Claude model (`--mode live`). Needs Anthropic 
 ### MCP (Model Context Protocol)
 
 Anthropic's open protocol for connecting an LLM to typed external tools. Used by `dfir-mcp` over JSON-RPC stdio (`python -m dfir_mcp.server_stdio`). https://modelcontextprotocol.io
+
+### MFT
+
+The NTFS Master File Table. The [timeline readers](./collection-analysis.md) accept raw FILE records or MFTECmd exports. Check record sequence numbers when joining the table to journal events.
 
 ### MITRE ATT&CK
 
@@ -121,7 +129,7 @@ The reasoning pattern Agentic-DFIR implements: form hypothesis → call typed to
 
 ### External adapter
 
-A typed, read-only MCP wrapper around an external forensic program, implemented as a subprocess call with binary resolution, timeouts, SHA-256 hashing of inputs and outputs, and structured parsing of stdout. 25 adapters: 12 Volatility 3 plugins, 9 Eric Zimmerman tool wrappers (MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser), 2 YARA, 2 Plaso. See [External adapter layer](./sift-adapter-layer.md).
+A typed MCP wrapper around a specific external operation. Version 3.1.0 includes 35 external adapters. The 29 `sift_` entries include four disk image readers. The six `pcap_` entries read saved captures. Check [external adapters](./sift-adapter-layer.md) and [offline adapters](./offline-adapters.md) for executables and limits.
 
 ### Sigma
 
@@ -129,7 +137,7 @@ Open YAML-based signature format for security event log detection. Vendor-agnost
 
 ### Surface
 
-The set of function names callable on the MCP wire. This includes the native Python functions and external adapters. Asserted as the test `test_mcp_surface.py::test_registered_tools_are_exact_set` and again in the bypass test.
+The callable MCP registry. Version 3.1.0 contains 120 MCP tools made up of 85 native tools and 35 external adapters. The [tool reference](./mcp-reference.md) lists each schema. Registration alone does not confirm installation of external programs.
 
 ### `_safe_resolve`
 
@@ -137,7 +145,7 @@ The path-safety helper in `dfir_mcp`. Canonicalizes any path argument (resolves 
 
 ### Timestomp
 
-Modifying file timestamps to evade detection. Detected by comparing `$SI` (Standard Information, user-modifiable) against `$FN` (File Name, kernel-set) in the MFT. Mismatch = timestomp. T1070.006.
+Deliberate manipulation of file timestamps (T1070.006). A mismatch between MFT timestamps or a discrepancy with a USN creation event is a lead. Copies, restores and clock differences can produce similar observations. See [Windows artifacts](./windows-artifacts.md).
 
 ## See also
 

@@ -1,38 +1,3 @@
-"""
-sift_adapters.volatility3 — Volatility 3 wrapper for memory forensics.
-
-These adapters wrap Volatility 3 v2.27+ plugins for Windows, Linux
-and macOS memory images.
-
-Plugin mapping:
-
-  Windows:
-    sift_vol3_windows_pslist        windows.pslist.PsList
-    sift_vol3_windows_pstree        windows.pstree.PsTree
-    sift_vol3_windows_psscan        windows.psscan.PsScan       (hidden process hunt)
-    sift_vol3_windows_cmdline       windows.cmdline.CmdLine
-    sift_vol3_windows_netscan       windows.netscan.NetScan
-    sift_vol3_windows_malfind       windows.malfind.Malfind     (RWX injected code)
-    sift_vol3_windows_dlllist       windows.dlllist.DllList
-    sift_vol3_windows_svcscan       windows.svcscan.SvcScan
-    sift_vol3_windows_runkey        windows.registry.printkey.PrintKey
-                                     on Software\\Microsoft\\Windows\\CurrentVersion\\Run
-
-  Linux:
-    sift_vol3_linux_bash            linux.bash.Bash             (in-memory bash history)
-    sift_vol3_linux_pslist          linux.pslist.PsList
-
-  macOS:
-    sift_vol3_mac_bash              mac.bash.Bash               (in-memory bash history)
-
-Resolution:
-    DFIR_VOLATILITY3_BIN env var -> shutil.which('vol') -> installer directories
-    Raise SiftToolNotFoundError if no executable is available.
-
-All output is parsed from Volatility's CSV/JSON renderer into a list of dicts.
-The LLM never sees raw column-aligned text (which is hard to disambiguate
-when filenames contain spaces).
-"""
 from __future__ import annotations
 
 import csv
@@ -49,11 +14,10 @@ from ._common import (
     safe_evidence_input,
 )
 
-VOL_TIMEOUT_SECONDS = 1200  # 20 min — heavy plugins like pslist on big dumps
+VOL_TIMEOUT_SECONDS = 1200
 
 
 def _vol_bin() -> str:
-    """Resolve the volatility3 binary."""
     return _which("vol", env_var="DFIR_VOLATILITY3_BIN")
 
 
@@ -63,18 +27,13 @@ def _run_vol_plugin(
     extra_args: list[str] | None = None,
     timeout: int = VOL_TIMEOUT_SECONDS,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """
-    Execute one Volatility 3 plugin and return (rows, metadata).
-
-    Volatility 3's --renderer=csv format is reliable for parsing.
-    """
     sample = safe_evidence_input(image_path)
     sample_sha = _sha256(sample)
 
     cmd = [
         _vol_bin(),
-        "-q",                       # quiet — suppress progress on stderr
-        "-r", "csv",                # CSV renderer
+        "-q",
+        "-r", "csv",
         "-f", str(sample),
         plugin,
     ]
@@ -83,14 +42,12 @@ def _run_vol_plugin(
 
     result: SubprocessResult = run_tool(cmd, timeout=timeout)
 
-    # Parse CSV output. Vol3 emits a single header row + data rows.
     rows: list[dict[str, Any]] = []
     if result.stdout.strip():
         try:
             reader = csv.DictReader(io.StringIO(result.stdout))
             rows = [dict(r) for r in reader]
         except csv.Error:
-            # Some plugins (e.g., bash history) emit non-CSV — keep raw lines
             rows = [{"line": line} for line in result.stdout.splitlines() if line.strip()]
 
     metadata = {
@@ -104,9 +61,6 @@ def _run_vol_plugin(
     return rows, metadata
 
 
-# ============================================================
-#  Windows plugins
-# ============================================================
 
 @tool(
     name="sift_vol3_windows_pslist",
@@ -286,9 +240,6 @@ def sift_vol3_windows_runkey(
     return {"registry_values": rows, "metadata": meta}
 
 
-# ============================================================
-#  Linux plugins
-# ============================================================
 
 @tool(
     name="sift_vol3_linux_pslist",
@@ -321,9 +272,6 @@ def sift_vol3_linux_bash(image_path: str) -> dict[str, Any]:
     return {"bash_history": rows, "metadata": meta}
 
 
-# ============================================================
-#  macOS plugins
-# ============================================================
 
 @tool(
     name="sift_vol3_mac_bash",

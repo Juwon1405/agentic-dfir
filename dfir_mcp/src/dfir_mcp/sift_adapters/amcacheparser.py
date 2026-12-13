@@ -1,15 +1,3 @@
-"""
-sift_adapters.amcacheparser — Eric Zimmerman AmcacheParser wrapper.
-
-AmcacheParser reads file metadata and available SHA-1 hashes from Amcache.hve.
-
-Tool: AmcacheParser (.NET 6 cross-platform)
-Source: https://github.com/EricZimmerman/AmcacheParser
-Example tool directory: /opt/EricZimmermanTools/
-
-Registered tools:
-    sift_amcacheparser_parse  Parse Amcache records and available file hashes
-"""
 from __future__ import annotations
 
 import csv
@@ -25,7 +13,7 @@ from ._common import (
     safe_evidence_input,
 )
 
-AMCACHE_TIMEOUT_SECONDS = 600  # 10 min — Amcache.hve is small
+AMCACHE_TIMEOUT_SECONDS = 600
 
 
 def _amcache_bin() -> str:
@@ -66,12 +54,11 @@ def sift_amcacheparser_parse(
         cmd = [
             _amcache_bin(),
             "-f", str(sample),
-            "-i",                       # include all entries (not just associated)
+            "-i",
             "--csv", str(workdir),
         ]
         result = run_tool(cmd, timeout=AMCACHE_TIMEOUT_SECONDS)
 
-        # AmcacheParser writes multiple CSVs with timestamped names. Glob.
         csv_files = list(workdir.glob("*.csv"))
 
         records: dict[str, list[dict[str, Any]]] = {}
@@ -80,7 +67,6 @@ def sift_amcacheparser_parse(
         for csv_file in csv_files:
             csv_sha = _sha256(csv_file)
             hashes[csv_file.name] = csv_sha
-            # Categorize by filename pattern
             stem = csv_file.stem.lower()
             category = (
                 "unassociated_executables" if "unassociatedfileentries" in stem

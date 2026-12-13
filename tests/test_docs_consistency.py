@@ -1,24 +1,3 @@
-"""Documentation consistency checks.
-
-The long-form documentation lives in ``docs/`` with a short landing page in
-``README.md`` and one README per package. These tests keep that set honest
-against the tree it describes:
-
-1. every relative link and ``#anchor`` resolves (GitHub slug rules);
-2. every documented command exists (``python3 -m dfir_*`` / ``scripts.*``
-   modules, ``scripts/*.py``, ``scripts/eval/*.py``, ``examples/*.sh``,
-   ``analyze.py``);
-3. every tool-surface count (total / native / external) equals what
-   ``dfir_mcp.list_tools()`` registers right now;
-4. the newest released version in ``CHANGELOG.md`` equals the version in every
-   ``*/pyproject.toml``;
-5. every "N ground-truth findings" phrase equals the number of findings in the
-   bundled ``truth.json`` files.
-
-Standard library only, no network. Runs from the repository root either with
-the CI ``PYTHONPATH`` or bare (``python3 -m pytest tests/test_docs_consistency.py``)
-because the four ``src`` directories are added to ``sys.path`` below.
-"""
 from __future__ import annotations
 
 import json
@@ -41,17 +20,11 @@ for _d in SRC_DIRS:
     if _d.is_dir() and str(_d) not in sys.path:
         sys.path.insert(0, str(_d))
 
-# Modules that documentation legitimately invokes with ``python3 -m`` but that
-# ship in the companion repository (agentic-dfir-collector-adapter), not here.
 COMPANION_MODULES = {"dfir_collector_adapter"}
 
 
-# --------------------------------------------------------------------------- #
-# file inventory
-# --------------------------------------------------------------------------- #
 
 def doc_files() -> list[Path]:
-    """The documentation surface these checks cover."""
     found: set[Path] = set()
     for pattern in (
         "README.md",
@@ -78,23 +51,17 @@ def rel(path: Path) -> str:
     return str(path.relative_to(REPO))
 
 
-# --------------------------------------------------------------------------- #
-# markdown helpers
-# --------------------------------------------------------------------------- #
 
 _FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _INLINE_CODE_RE = re.compile(r"`+[^`]*`+")
 _HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _HTML_ANCHOR_RE = re.compile(r"""<a\s+(?:name|id)=["']([^"']+)["']""", re.I)
-# Markdown inline link / image: [text](target "title") — target may be <wrapped>.
 _MD_LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-# HTML links and images used for badges, the hero image and screenshots.
 _HTML_LINK_RE = re.compile(r"""<(?:a|img)\s[^>]*?(?:href|src)=["']([^"']+)["']""", re.I)
 
 
 @lru_cache(maxsize=None)
 def numbered_lines(path: Path) -> tuple[tuple[int, str, bool], ...]:
-    """(line_no, text, in_fenced_code) for every line of *path*."""
     out = []
     fence_marker: str | None = None
     for no, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -114,7 +81,6 @@ def numbered_lines(path: Path) -> tuple[tuple[int, str, bool], ...]:
 
 
 def prose_lines(path: Path) -> list[tuple[int, str]]:
-    """Lines outside fenced code, with inline code spans removed."""
     return [
         (no, _INLINE_CODE_RE.sub(" ", text))
         for no, text, fenced in numbered_lines(path)
@@ -123,12 +89,9 @@ def prose_lines(path: Path) -> list[tuple[int, str]]:
 
 
 def heading_text_to_slug(text: str) -> str:
-    """GitHub's heading slug: render inline markdown to plain text, lowercase,
-    drop everything except letters, digits, underscores, spaces and hyphens,
-    then turn spaces into hyphens."""
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)  # image -> alt
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # link -> text
-    text = re.sub(r"<[^>]+>", "", text)  # inline html
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"<[^>]+>", "", text)
     text = text.replace("`", "").replace("*", "").replace("~", "")
     text = text.strip().lower()
     text = re.sub(r"[^\w\s-]", "", text)
@@ -138,8 +101,6 @@ def heading_text_to_slug(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def anchors_in(path: Path) -> frozenset[str]:
-    """Every anchor GitHub renders for *path*: heading slugs (duplicates get
-    ``-1``, ``-2`` …) plus explicit ``<a name=...>`` / ``<a id=...>`` tags."""
     seen: dict[str, int] = {}
     anchors: set[str] = set()
     for _no, text, fenced in numbered_lines(path):
@@ -160,7 +121,6 @@ def anchors_in(path: Path) -> frozenset[str]:
 
 
 def links_in(path: Path) -> list[tuple[int, str]]:
-    """(line_no, target) for every markdown and HTML link outside fenced code."""
     out = []
     for no, text in prose_lines(path):
         for m in _MD_LINK_RE.finditer(text):
@@ -170,9 +130,6 @@ def links_in(path: Path) -> list[tuple[int, str]]:
     return out
 
 
-# --------------------------------------------------------------------------- #
-# 1. relative links and anchors resolve
-# --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize("doc", DOC_FILES, ids=DOC_IDS)
 def test_relative_links_and_anchors_resolve(doc: Path):
@@ -196,9 +153,6 @@ def test_relative_links_and_anchors_resolve(doc: Path):
     assert not failures, "unresolved links:\n  " + "\n  ".join(failures)
 
 
-# --------------------------------------------------------------------------- #
-# 2. referenced commands exist
-# --------------------------------------------------------------------------- #
 
 _MODULE_RE = re.compile(r"\bpython3?\s+-m\s+((?:dfir_|scripts\.)[\w.]*)")
 _PATH_RE = re.compile(
@@ -240,29 +194,20 @@ def test_referenced_commands_exist(doc: Path):
     assert not failures, "documented commands that do not exist:\n  " + "\n  ".join(failures)
 
 
-# --------------------------------------------------------------------------- #
-# 3. tool-surface numbers
-# --------------------------------------------------------------------------- #
 
 @lru_cache(maxsize=None)
 def tool_surface() -> dict[str, int]:
     from dfir_mcp import list_tools
 
     tools = list_tools()
-    sift = [t for t in tools if t["name"].startswith("sift_")]
+    sift = [t for t in tools if t["name"].startswith(("sift_", "pcap_"))]
     return {"total": len(tools), "native": len(tools) - len(sift), "sift": len(sift)}
 
 
-# A number may be closed by bold/italic markers ("= 73** typed read-only tools").
 _NUM = r"\b(\d+)[*_]{0,2}\s+"
 
-# (pattern, key) — key is the surface figure the captured number must equal;
-# "functions" decides between native and total from the phrase itself.
 _COUNT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    # Native parser counts appear separately in the catalog.
     (re.compile(_NUM + r"native\b", re.I), "native"),
-    # Require the word "adapter" for generic labels so a count of
-    # external evaluation cases cannot be mistaken for a tool count.
     (
         re.compile(
             _NUM + r"(?:external|optional|SIFT(?:\s+Workstation)?)"
@@ -272,10 +217,7 @@ _COUNT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "sift",
     ),
     (re.compile(_NUM + r"SIFT\b(?=\s*(?:[).,;:—–-]|=|$))", re.IGNORECASE), "sift"),
-    # "73 tools", "73 typed read-only MCP tools", "72 typed MCP tools"
     (re.compile(_NUM + r"(?:typed[,\s]+)?(?:read-only\s+)?(?:MCP\s+)?tools\b", re.I), "total"),
-    # "73 read-only functions", "73 registered functions",
-    # "73 read-only native functions" (native), "73 functions, 48 native …"
     (
         re.compile(
             _NUM + r"(?:typed[,\s]+)?(?:read-only\s+|registered\s+)"
@@ -285,12 +227,9 @@ _COUNT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "functions",
     ),
     (re.compile(_NUM + r"functions\b(?=,?\s+\d+\s+native\b)", re.I), "total"),
-    # Summary rows may include a total and both tool families.
     (re.compile(_NUM + r"total\b(?=\s*[—–-]*\s*\d+\s+native\b)", re.I), "total"),
 ]
 
-# Release-history table rows ("| 2026-04-30 | **v0.4** | … 35 native functions |")
-# describe a past surface, not the current one.
 _HISTORY_ROW_RE = re.compile(r"^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|[^|]*\bv\d+\.\d+")
 
 
@@ -328,9 +267,6 @@ def test_tool_surface_is_nonempty():
     assert surface["native"] > 0 and surface["sift"] > 0
 
 
-# --------------------------------------------------------------------------- #
-# 4. versions agree
-# --------------------------------------------------------------------------- #
 
 _CHANGELOG_HEADING_RE = re.compile(r"^## \[([^\]]+)\]")
 _PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
@@ -359,9 +295,6 @@ def test_changelog_version_matches_every_pyproject():
     )
 
 
-# --------------------------------------------------------------------------- #
-# 5. ground-truth count
-# --------------------------------------------------------------------------- #
 
 _GROUND_TRUTH_RE = re.compile(_NUM + r"ground[- ]truth\s+findings\b", re.I)
 

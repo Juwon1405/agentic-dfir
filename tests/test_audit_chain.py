@@ -1,4 +1,3 @@
-"""Tests for dfir-audit: chain integrity and tamper detection."""
 import json
 import os
 import sys
@@ -57,23 +56,15 @@ def test_resume_preserves_chain():
 
 
 def test_chain_handles_non_json_native_inputs():
-    """REGRESSION (QA 2026-05-02): Path / datetime in inputs must not crash
-    log() and must not desync the chain hash. Earlier version had
-    `default=str` only on the output digest; the entry-level json.dumps()
-    in log() and the verify() canonical recompute lacked it, so a single
-    Path object in inputs raised TypeError on log(), and even when caught
-    upstream a datetime in finding_ids would produce a hash that verify()
-    could not reproduce. All three sites now share `default=str`."""
     import datetime
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "audit.jsonl"
         logger = AuditLogger(p)
-        # Mix of types that aren't JSON-native by default
         logger.log(
             tool_name="get_amcache",
             inputs={
-                "hive_path": Path("/evidence/disk/Amcache.hve"),  # Path
-                "started_at": datetime.datetime(2026, 5, 2, 12, 0, 0),  # datetime
+                "hive_path": Path("/evidence/disk/Amcache.hve"),
+                "started_at": datetime.datetime(2026, 5, 2, 12, 0, 0),
             },
             output={"items": [], "examined": Path("/evidence/disk")},
             iteration=1,
@@ -81,7 +72,6 @@ def test_chain_handles_non_json_native_inputs():
             token_count_out=20,
             finding_ids=["F-001"],
         )
-        # Second entry to ensure chain advancement
         logger.log("parse_prefetch",
                    {"prefetch_path": Path("/evidence/p.pf")},
                    {"ok": True}, 2, 5, 5)

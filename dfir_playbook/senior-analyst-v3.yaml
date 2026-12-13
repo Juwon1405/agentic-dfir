@@ -1,92 +1,8 @@
-# =============================================================================
-#  Agentic-DFIR — Senior Analyst Playbook v3
-#
-#  The sample evaluation agent renders the phase sequence and technique
-#  guidance from the latest senior-analyst playbook. The frameworks below
-#  are reference material. The evidence workflow loads investigation.yaml
-#  for the analyst and reviewer roles.
-#
-#    +  Palantir ADS (Alerting & Detection Strategy) Framework
-#       — every detection rule must have: Goal, Categorization, Strategy
-#         Abstract, Technical Context, Blind Spots & Assumptions,
-#         False Positives, Validation, Priority, Response.
-#       → encoded as `ads_template` data structure. Per-finding lint
-#         enforcement is deferred.
-#
-#    +  MaGMa Use Case Framework (FI-ISAC NL, Rob van Os)
-#       — three-tier use case model (L1 business / L2 attack / L3 detection)
-#         with CMMI 5-level maturity scoring per use case.
-#       → encoded as `usecase_tiers` and `maturity_levels` data structures.
-#         Every case class in this playbook is annotated with a MaGMa-
-#         compatible UC ID and mapped to an L2 attack pattern. Per-run
-#         CMMI scoring is deferred.
-#
-#    +  TaHiTI (Targeted Hunting integrating Threat Intelligence)
-#       — 3-phase hunt cycle (Initiate / Hunt / Finalize) with hypothesis
-#         tracking from threat intel through to detection deployment.
-#       → encoded as `hunt_cycle` data structure with the designed trigger
-#         condition (any phase exiting with `confidence < 0.6` after
-#         iterations >= 8). Runtime entry into hunt mode from the agent
-#         loop is deferred.
-#
-#  Plus: David Bianco's Hunting Maturity Model (HMM) is encoded as a
-#  data structure in this playbook; the yaml self-declares HMM3 Innovative
-#  as the target level. Per-run runtime self-classification is deferred.
-#
-#  Methodology lineage (cumulative — v2 + v3 additions):
-#
-#    Industrialization frameworks (v3 additions)
-#    ────────────────────────────────────────────────────────────────
-#    - Palantir ADS Framework — github.com/palantir/alerting-detection-strategy-framework
-#    - MaGMa UCF — FI-ISAC NL, Rob van Os (SOC-CMM author)
-#    - TaHiTI — Threat Hunting methodology by Rob van Os et al.
-#    - SOC-CMM — SOC Capability Maturity Model by Rob van Os
-#    - Bianco Hunting Maturity Model (HMM 0–4) — operationalized
-#    - MITRE 11 Strategies of a World-Class SOC (Strategy 6 + 7 + 8)
-#    - Florian Roth, Detection Engineering Cheat Sheet (Sigma corpus)
-#    - awesome-soc (cyb3rxp) — detection engineering pages
-#    - awesome-incident-response (meirwah) — DFIR tool corpus
-#    - awesome-threat-detection (0x4D31) — hunting + detection
-#    - ThreatHunter-Playbook (OTRF) — community hunt definitions
-#    - Splunk Boss of the SOC (BOTS) — adversarial scenario corpus
-#    - Cisco "Crafting the InfoSec Playbook" — Bollinger, Enright, Valites
-#    - Atomic Red Team — TTP test corpus for validation
-#    - Sigma rule schema (SigmaHQ) — detection-as-code standard
-#
-#    Methodology (carried from v2)
-#    ────────────────────────────────────────────────────────────────
-#    - Mandiant M-Trends 2026 (500K hrs of IR engagements)
-#    - Mandiant Targeted Attack Lifecycle (8-phase model)
-#    - PICERL — incident response phases
-#    - Lockheed Cyber Kill Chain (Hutchins, Cloppert & Amin 2011)
-#    - David Bianco — Pyramid of Pain + Hunting Maturity Model
-#    - Diamond Model — Caltagirone, Pendergast, Betz 2013
-#    - MITRE ATT&CK Enterprise v16
-#    - F3EAD — Find Fix Finish Exploit Analyze Disseminate
-#    - The DFIR Report case studies — BlackSuit, Akira, Fog, Lynx, BlueSky
-#    - CISA #StopRansomware advisories (Akira AA24-109A Nov 2025)
-#    - JPCERT/CC — Detecting Lateral Movement through Tracking Event Logs
-#    - Verizon DBIR 2025 + 2026
-#    - NIST SP 800-61 / 800-86 / 800-150
-#
-#    Field practitioners
-#    ────────────────────────────────────────────────────────────────
-#    - Sean Metcalf (adsecurity.org) — AD attack detection
-#    - Sarah Edwards (mac4n6) — macOS forensic analysis
-#    - Patrick Wardle (objective-see) — *The Art of Mac Malware*
-#    - Hal Pomeranz — Linux IR + auditd workflows
-#    - Eric Zimmerman — Windows artifact tools (PECmd, MFTECmd, AmcacheParser)
-#    - Andrew Case (Volatility Foundation) — memory forensics
-#    - Florian Roth (Sigma / signature-base) — detection corpus
-#    - Roberto Rodriguez (OTRF / ThreatHunter-Playbook) — hunting
-#    - Rob van Os (SOC-CMM / MaGMa / TaHiTI) — SOC maturity
-# =============================================================================
 version: 3
 name: senior-analyst-v3
 created: 2026-05-01
 supersedes: senior-analyst-v2
 methodology_lineage:
-  # v2 carry-over
   - mandiant_targeted_attack_lifecycle
   - lockheed_kill_chain
   - sans_picerl
@@ -94,7 +10,6 @@ methodology_lineage:
   - bianco_pyramid_of_pain
   - diamond_model
   - f3ead
-  # v3 additions
   - palantir_ads_framework
   - magma_ucf
   - tahiti_threat_hunting
@@ -102,16 +17,7 @@ methodology_lineage:
   - bianco_hunting_maturity_model
   - mitre_11_strategies_world_class_soc
 
-# ---------------------------------------------------------------------------
-# v3 ADDITIONS BLOCK 1 — ADS (Alerting & Detection Strategy) framework
-# Source: Palantir IR team, https://github.com/palantir/alerting-detection-strategy-framework
-# Why: every detection rule shipped to production should have rigorous
-# documentation. Without this, alerts decay into the "low-quality, fatiguing"
-# corpus Palantir warns about. We adopt the 9-section template verbatim.
-# ---------------------------------------------------------------------------
 ads_template:
-  # Each finding emitted by dfir-agent MUST be annotatable with all 9 sections
-  # at lint time. The serializer warns (not yet errors) if any are missing.
   required_sections:
     - id: goal
       description: |
@@ -160,29 +66,15 @@ ads_template:
         rotate compromised account credentials, hunt for lateral movement
         from this host within ±2 hours."
 
-  # Lint enforcement levels
   lint_modes:
     strict:    "All 9 sections required. Missing → finding rejected by serializer."
     warn:      "All 9 sections recommended. Missing → warning, finding emitted."
     permissive: "Only goal + categorization required (current default)."
 
-  current_default: warn   # v3 ships in warn mode; v3.1 will flip to strict.
+  current_default: warn
 
 
-# ---------------------------------------------------------------------------
-# v3 ADDITIONS BLOCK 2 — MaGMa Use Case Framework (UCF)
-# Source: FI-ISAC NL, Rob van Os
-#  https://www.betaalvereniging.nl/wp-content/uploads/FI-ISAC-Use-Case-Framework-Full-Documentation.pdf
-# Why: turns the playbook's "case classes" into managed, measurable
-# detection use cases that map cleanly to business risk and ATT&CK.
-# Three tiers:
-#   L1 — Business / compliance driver (e.g. "protect customer PII")
-#   L2 — Attack pattern (e.g. "ransomware against file servers")
-#   L3 — Detection rule (e.g. "comsvcs.dll LSASS dump in T-1h window")
-# CMMI 5-level maturity scoring per use case (Initial → Optimizing).
-# ---------------------------------------------------------------------------
 magma_ucf:
-  # Tier 1: Business/compliance drivers — what the SOC protects and why
   l1_business_drivers:
     - id: BD-001
       name: "Protect data integrity and chain-of-custody for forensic evidence"
@@ -197,7 +89,6 @@ magma_ucf:
       name: "Detect identity-centric intrusions (Kerberoasting / Golden Ticket)"
       compliance: ["MITRE ATT&CK TA0006"]
 
-  # Tier 2: Attack patterns — what attackers do
   l2_attack_patterns:
     - id: AP-001
       name: "Ransomware deployment with recovery denial"
@@ -256,8 +147,6 @@ magma_ucf:
       maps_to_business: [BD-003]
       maps_to_case_class: remote_hands_ip_kvm
 
-  # Tier 3: Detection rules — implemented as MCP function calls
-  # (mapping is in next_call_decisions; this block tracks coverage)
   l3_detection_coverage:
     by_l2_attack_pattern:
       AP-001: ["detect_ransomware_behavior", "detect_persistence", "detect_defense_evasion"]
@@ -269,7 +158,6 @@ magma_ucf:
       AP-007: ["extract_mft_timeline", "detect_defense_evasion"]
       AP-008: ["analyze_usb_history", "analyze_windows_logons"]
 
-  # CMMI 5-level maturity per use case
   maturity_levels:
     1_initial:
       description: "Ad-hoc; no documentation; analyst-dependent."
@@ -287,7 +175,6 @@ magma_ucf:
       description: "Continuous improvement; threat-intel-driven tuning."
       example: "Auto-detunes when DFIR Report publishes new variant TTPs."
 
-  # Self-classification rule for any case run
   self_classification:
     rule_for_case_class:
       - if: "playbook < senior-analyst-v2"
@@ -300,17 +187,9 @@ magma_ucf:
         level: 4
       - if: "level == 4 AND ti_feedback_loop_active == true"
         level: 5
-    current_target: 3   # v3 ships at L3 by default
+    current_target: 3
 
 
-# ---------------------------------------------------------------------------
-# v3 ADDITIONS BLOCK 3 — TaHiTI (Threat Hunting integrating TI)
-# Source: Rob van Os et al., FI-ISAC NL TaHiTI methodology
-# Why: when the agent gets stuck (confidence < 0.6 after 8+ iterations),
-# we shift from "investigation mode" to "hunt mode" — the structured,
-# hypothesis-driven, threat-intel-grounded process that handles the
-# cases the playbook can't decide.
-# ---------------------------------------------------------------------------
 hunt_cycle:
   trigger:
     condition: "confidence < 0.6 AND iterations >= 8"
@@ -349,12 +228,6 @@ hunt_cycle:
         - "playbook prior updated (if applicable)"
 
 
-# ---------------------------------------------------------------------------
-# v3 ADDITIONS BLOCK 4 — Bianco Hunting Maturity Model (HMM)
-# Source: David Bianco, https://www.sans.org/tools/hunting-maturity-model
-# Why: self-classify the agent's hunt capability per run. This is what
-# distinguishes "we have an agent" from "we have a mature hunt program".
-# ---------------------------------------------------------------------------
 hunting_maturity_model:
   levels:
     HMM0_initial:
@@ -378,7 +251,6 @@ hunting_maturity_model:
       data_sources: "comprehensive + correlated"
       hypothesis_source: "automated hypothesis generation"
 
-  # Self-classify Agentic-DFIR
   agentic_dfir_self_classification:
     current_level: HMM3_innovative
     rationale: |
@@ -388,9 +260,6 @@ hunting_maturity_model:
     target_phase_2: HMM4_leading
 
 
-# ---------------------------------------------------------------------------
-# v2 carry-over — case classes (with MaGMa UC IDs added)
-# ---------------------------------------------------------------------------
 target_case_classes:
   - id: insider_threat_unauthorized_access
     magma_l2: AP-002
@@ -398,25 +267,22 @@ target_case_classes:
     magma_l2: AP-008
   - id: living_off_the_land_execution
     magma_l2: AP-006
-  - id: ransomware_response_recovery_denial      # M-Trends 2026 trend
+  - id: ransomware_response_recovery_denial
     magma_l2: AP-001
   - id: identity_centric_intrusion
     magma_l2: AP-003
-  - id: vishing_initial_access                   # M-Trends 2026 #2 vector
+  - id: vishing_initial_access
     magma_l2: AP-004
-  - id: exploit_initial_access                   # M-Trends 2026 #1 vector
+  - id: exploit_initial_access
     magma_l2: AP-005
-  - id: third_party_compromise                   # DBIR 2025 — 30%
-    magma_l2: AP-005     # treated as exploit chain
+  - id: third_party_compromise
+    magma_l2: AP-005
   - id: cloud_hybrid_lateral_movement
     magma_l2: AP-002
-  - id: division_of_labour_handoff               # M-Trends 2026 — 22sec
+  - id: division_of_labour_handoff
     magma_l2: AP-002
 
 
-# ---------------------------------------------------------------------------
-# v2 carry-over — operational posture (M-Trends 2026 priors)
-# ---------------------------------------------------------------------------
 posture:
   dwell_time_assumption_days: 14
   initial_access_priors:
@@ -438,7 +304,7 @@ posture:
       magma_l2: null
 
   attacker_speed_assumption:
-    initial_access_to_handoff_seconds: 22       # M-Trends 2026 median
+    initial_access_to_handoff_seconds: 22
     handoff_to_lateral_movement_minutes: 10
     lateral_to_domain_admin_hours: 6
     domain_admin_to_ransomware_hours: 32
@@ -448,16 +314,6 @@ posture:
       not the next business day.
 
 
-# ---------------------------------------------------------------------------
-# Classification guidance — domain knowledge a senior analyst carries.
-#
-# These are general technique-classification rules, NOT answers to any case.
-# They encode the kind of knowledge an experienced DFIR analyst applies when
-# mapping an observed artifact to MITRE ATT&CK. The agent still has to DISCOVER
-# the artifact in the evidence; this only helps it classify what it found
-# correctly. Added because models repeatedly mis-mapped some artifacts (e.g.
-# treating an IP-KVM as remote-access software rather than a hardware addition).
-# ---------------------------------------------------------------------------
 classification_guidance:
   initial_access:
     - rule: >
@@ -504,10 +360,6 @@ classification_guidance:
         logs, independent of any host malware.
       mitre: T1558.003
 
-# ---------------------------------------------------------------------------
-# Phase sequence — same 10 phases as v2, extended with ADS template
-# enforcement and MaGMa UC tracking. Phase notes added where v3 differs.
-# ---------------------------------------------------------------------------
 sequence:
 
   - phase: P0_scope_and_volatility
@@ -544,9 +396,9 @@ sequence:
       - analyze_windows_logons
       - detect_brute_force_rdp
     bianco_priority_targets:
-      - ttps                                # NOT IPs/hashes — those churn
-      - tools                               # net.exe / wmiexec / Impacket
-      - host_artifacts                      # registry / AmCache / Prefetch
+      - ttps
+      - tools
+      - host_artifacts
     exit_criteria:
       candidate_vectors_ranked: true
       external_facing_logs_collected: true
@@ -614,7 +466,7 @@ sequence:
       confirming_indicator: "Specific value/pattern that would confirm"
       mitre_chain_required: true
       contradiction_check_required: true
-      ads_template_required: true   # v3 — Palantir ADS framework enforced
+      ads_template_required: true
     mcp_calls:
       - correlate_events
       - detect_credential_access
@@ -627,7 +479,7 @@ sequence:
       hypothesis_falsifiable: true
       mitre_techniques_named: true
       data_sources_named: true
-      ads_template_drafted: true   # v3
+      ads_template_drafted: true
 
   - phase: P5_kill_chain_assembly
     pyramid_layer: top
@@ -732,7 +584,6 @@ sequence:
       confidence: "low|medium|high|verified"
       data_sources: ["source_name"]
       contradicts: []
-      # v3 additions
       ads_template:
         goal: "..."
         categorization: "..."
@@ -747,14 +598,11 @@ sequence:
     exit_criteria:
       all_findings_have_audit_ids: true
       all_findings_have_mitre: true
-      all_findings_have_ads_template: true   # v3 — warn level
+      all_findings_have_ads_template: true
       confidence_levels_assigned: true
       report_passes_serializer: true
 
 
-# ---------------------------------------------------------------------------
-# Decision policy — same as v2, with hunt-mode entry conditions
-# ---------------------------------------------------------------------------
 next_call_decisions:
   - when_state: "no process tree captured yet"
     call: get_process_tree
@@ -863,10 +711,6 @@ next_call_decisions:
     confidence_gain: 0.10
 
 
-# ---------------------------------------------------------------------------
-# Contradiction triggers — same 7 from v2, each now annotated with the
-# corresponding ADS template summary for cross-reference.
-# ---------------------------------------------------------------------------
 contradiction_triggers:
 
   - id: timestomp_predates_alert
@@ -961,9 +805,6 @@ contradiction_triggers:
       response: "Hunt earlier; backup compromise may have happened days prior"
 
 
-# ---------------------------------------------------------------------------
-# Stop conditions — same as v2 + hunt mode exit
-# ---------------------------------------------------------------------------
 stop_conditions:
   - condition: confidence >= 0.92
     action: emit_findings
@@ -990,9 +831,6 @@ stop_conditions:
     action: emit_with_hunt_findings
 
 
-# ---------------------------------------------------------------------------
-# References — v2 references PRESERVED + v3 framework references ADDED
-# ---------------------------------------------------------------------------
 references:
 
   industrialization_frameworks_v3:
@@ -1072,9 +910,6 @@ references:
       url: "https://github.com/SigmaHQ/sigma"
       cited_for: [detection_as_code_standard]
 
-  # Related open-source DFIR tools whose corpus / methodology informs our
-  # detection thinking. We do NOT bundle, fork, or wrap any of these — they
-  # are independent third-party projects credited as inspiration only.
   related_tools_for_inspiration:
     - title: "Hayabusa"
       org: "Yamato Security (Tokyo)"
@@ -1186,9 +1021,6 @@ references:
     - title: "Verizon DBIR 2025 + 2026"
 
 
-# ---------------------------------------------------------------------------
-# Operator notes — v3 — what changed and why it matters
-# ---------------------------------------------------------------------------
 operator_notes: |
   Sample evaluations use this playbook to guide the analyst. The phase
   sequence and classification guidance inform the prompt. The other sections

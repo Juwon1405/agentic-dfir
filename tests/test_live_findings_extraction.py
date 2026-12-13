@@ -1,10 +1,3 @@
-"""Unit tests for live-mode findings extraction from the final REPORT block.
-
-Caught by a real-Claude run: the model follows the prompt contract (REPORT:
-followed by a ```json fenced object with a findings array), but the real path
-previously never parsed it back into state.findings, so live_summary.json
-always carried an empty list in real-claude mode.
-"""
 import json
 import sys
 from pathlib import Path
@@ -12,7 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "dfir_agent" / "src"))
 
-from dfir_agent.live import _extract_findings  # noqa: E402
+from dfir_agent.live import _extract_findings
 
 
 FENCED = """Some narrative analysis first.
@@ -72,10 +65,9 @@ def test_non_dict_entries_dropped():
 
 
 def test_real_transcript_if_present():
-    """Regression against the actual transcript captured from the live run."""
     runs = sorted((REPO / "out").glob("live-full14-*/live_transcript.txt"))
     if not runs:
-        return  # transcript not present on this host; covered by fixtures above
+        return
     out = _extract_findings(runs[-1].read_text())
     assert out, "real transcript should yield findings"
     assert any(f.get("id") == "F-001" for f in out)

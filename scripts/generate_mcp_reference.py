@@ -21,13 +21,11 @@ dfir_mcp = import_module("dfir_mcp")
 
 
 def literal(value: object) -> str:
-    """Preserve JSON strings, booleans and empty strings in a table cell."""
     encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
     return "`" + encoded.replace("|", r"\|").replace("`", r"\u0060") + "`"
 
 
 def prose(text: str) -> str:
-    """Keep descriptions on a single line and escape Markdown table delimiters."""
     value = escape(" ".join(text.split()), quote=False)
     return value.replace("|", r"\|").replace("$", r"\$")
 
@@ -82,11 +80,9 @@ def render_tool(tool: dict) -> list[str]:
     required = set(schema.get("required", []))
     if not required.issubset(properties):
         raise ValueError(f"Unknown required input in {name}")
-    # The first sentence gives the purpose. The registry retains the complete help.
     purpose = re.split(
         r"(?<=[.!?])\s+(?=[A-Z])", tool["description"].strip(), maxsplit=1
     )[0]
-    # Retain provenance, privacy and cost notes for these workflows.
     if name in {"parse_jsonl_events", "match_sigma_rules", "sift_plaso_log2timeline"}:
         purpose = tool["description"]
     lines = [
@@ -117,8 +113,9 @@ def render_tool(tool: dict) -> list[str]:
 def render() -> str:
     tools = sorted(dfir_mcp.list_tools(), key=lambda t: t["name"])
     groups = {
-        "Native tools": [t for t in tools if not t["name"].startswith("sift_")],
+        "Native tools": [t for t in tools if not t["name"].startswith(("sift_", "pcap_"))],
         "External adapters": [t for t in tools if t["name"].startswith("sift_")],
+        "Packet analysis": [t for t in tools if t["name"].startswith("pcap_")],
     }
     lines = [
         "# MCP tool reference",
@@ -152,7 +149,6 @@ def render() -> str:
         lines.append("")
         for tool in entries:
             lines.extend(render_tool(tool))
-    # Include full descriptions and all schema fields in the drift check.
     encoded = json.dumps(
         tools, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )

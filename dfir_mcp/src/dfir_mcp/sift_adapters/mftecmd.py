@@ -1,19 +1,3 @@
-"""
-sift_adapters.mftecmd — Eric Zimmerman MFTECmd wrapper.
-
-MFTECmd exports records from the Windows $MFT to CSV.
-
-Tool: MFTECmd.exe (Windows .NET) or MFTECmd (cross-platform .NET 6 build)
-Source: https://github.com/EricZimmerman/MFTECmd
-Example tool directory: /opt/EricZimmermanTools/
-
-Registered tools:
-    sift_mftecmd_parse        Parse $MFT to structured rows
-    sift_mftecmd_timestomp    Find $SI < $FN anomalies (T1070.006)
-
-Treat timestamp differences as leads. Check the original record and
-consider other explanations before attributing deliberate changes.
-"""
 from __future__ import annotations
 
 import csv
@@ -30,7 +14,7 @@ from ._common import (
     safe_evidence_input,
 )
 
-MFTECMD_TIMEOUT_SECONDS = 1800  # 30 min — large $MFT can take a while
+MFTECMD_TIMEOUT_SECONDS = 1800
 
 
 def _mftecmd_bin() -> str:
@@ -106,7 +90,6 @@ def sift_mftecmd_parse(mft_path: str, limit: int = 5000) -> dict[str, Any]:
 
 
 def _parse_ts_safe(s: str) -> datetime | None:
-    """Best-effort timestamp parse from MFTECmd CSV format."""
     if not s or not s.strip():
         return None
     s = s.split(".")[0].split("+")[0].strip()
@@ -167,14 +150,8 @@ def sift_mftecmd_timestomp(
         si_ct = _parse_ts_safe(row.get("Created0x10", ""))
         fn_ct = _parse_ts_safe(row.get("Created0x30", ""))
         si_mt = _parse_ts_safe(row.get("LastModified0x10", ""))
-        # Pattern 3 — $SI.modified < $FN.modified (the most common timestomp
-        # signature in the wild) — is parsed but currently unused. Activating
-        # it would expand detection coverage but also shift the baseline
-        # finding count for the demo harness. Deferred so the release ships
-        # with a stable baseline (see issue #43).
-        _fn_mt_deferred = _parse_ts_safe(row.get("LastModified0x30", ""))  # noqa: F841
+        _fn_mt_deferred = _parse_ts_safe(row.get("LastModified0x30", ""))
 
-        # Pattern 1: $SI.created < $FN.created
         if si_ct and fn_ct:
             delta = (fn_ct - si_ct).total_seconds()
             if delta > tolerance_seconds:
@@ -193,7 +170,6 @@ def sift_mftecmd_timestomp(
                     "mitre": "T1070.006",
                 })
 
-        # Pattern 2: $SI.modified < $FN.created (logical impossibility)
         if si_mt and fn_ct:
             delta = (fn_ct - si_mt).total_seconds()
             if delta > tolerance_seconds:

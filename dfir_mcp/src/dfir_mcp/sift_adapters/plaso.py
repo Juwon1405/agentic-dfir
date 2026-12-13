@@ -1,19 +1,3 @@
-"""
-sift_adapters.plaso — Plaso (log2timeline + psort) wrapper.
-
-Use log2timeline.py to extract events into a Plaso storage file.
-Use psort.py to filter the stored events and export a timeline.
-
-Tool: log2timeline.py + psort.py (Python — Plaso project)
-Source: https://github.com/log2timeline/plaso
-
-Registered tools:
-    sift_plaso_log2timeline   Extract a Plaso storage file from evidence
-    sift_plaso_psort          Filter + render an existing Plaso storage to L2T CSV
-
-For repeated queries, retain the derived .plaso file separately and
-run psort on that file for each time range.
-"""
 from __future__ import annotations
 
 import csv
@@ -33,9 +17,8 @@ from ._common import (
     safe_evidence_input,
 )
 
-# log2timeline can take many hours on a real disk image. Conservative default.
-LOG2TIMELINE_TIMEOUT_SECONDS = 6 * 60 * 60   # 6 hours
-PSORT_TIMEOUT_SECONDS = 1 * 60 * 60          # 1 hour
+LOG2TIMELINE_TIMEOUT_SECONDS = 6 * 60 * 60
+PSORT_TIMEOUT_SECONDS = 1 * 60 * 60
 DERIVED_ROOT_ENV = "DFIR_DERIVED_ROOT"
 
 
@@ -55,12 +38,6 @@ def _derived_root() -> Path:
 
 
 def _safe_derived_path(path_str: str, *, must_exist: bool = False) -> Path:
-    """Resolve a Plaso storage path under DFIR_DERIVED_ROOT.
-
-    Plaso is the one adapter family that needs a persistent derived artifact
-    for later psort slicing. Derived artifacts must never be written back into
-    EVIDENCE_ROOT, so this helper constrains them to a separate root.
-    """
     if not isinstance(path_str, str) or not path_str:
         raise PathTraversalAttempt(f"invalid derived path: {path_str!r}")
     if "\x00" in path_str:

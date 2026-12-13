@@ -1,25 +1,3 @@
-"""
-v0.4 expansion: Linux + macOS coverage.
-
-Defines 4 new typed forensic functions and registers them on the
-dfir_mcp surface via the @tool decorator. Imported by dfir_mcp/__init__.py
-at module load time.
-
-  - parse_auditd_log         (Linux)    — kernel-level syscall audit
-  - parse_systemd_journal    (Linux)    — unified system log
-  - parse_bash_history       (Linux/macOS) — shell history with attacker-pattern detection
-  - parse_launchd_plist      (macOS)    — LaunchAgent/Daemon persistence
-
-References (all open / public):
-  • Red Hat Enterprise Linux Security Guide, ch. 7 (auditd)
-  • FOR577 — Linux Incident Response & Threat Hunting
-  • systemd.journal-fields(7), freedesktop.org Journal Export Format
-  • Apple Developer Library — Daemons and Services Programming Guide
-  • Patrick Wardle — "The Art of Mac Malware" (corpus of LaunchAgent/Daemon TTPs)
-  • MITRE ATT&CK — T1059.004 (Unix Shell), T1543.001/.004 (LaunchDaemon/Agent),
-    T1098.004 (SSH authorized_keys), T1053.003 (Cron), T1027 (obfuscation),
-    T1070.003 (history clear), T1548.001 (SUID/SGID)
-"""
 from __future__ import annotations
 import json
 import re
@@ -28,9 +6,6 @@ from datetime import datetime, timezone
 from dfir_mcp import tool, _safe_resolve, _sha256, _parse_ts
 
 
-# =============================================================================
-# parse_auditd_log
-# =============================================================================
 _AUDIT_KV_RE = re.compile(r'(\w+)=([^\s"]+|"[^"]*")')
 _AUDIT_TS_RE = re.compile(r'audit\((\d+\.\d+):\d+\)')
 
@@ -138,9 +113,6 @@ def parse_auditd_log(audit_log_path, syscall_filter=None, key_filter=None,
     }
 
 
-# =============================================================================
-# parse_systemd_journal
-# =============================================================================
 @tool(
     name="parse_systemd_journal",
     description=(
@@ -239,9 +211,6 @@ def parse_systemd_journal(journal_export_path, unit_filter=None,
     }
 
 
-# =============================================================================
-# parse_bash_history
-# =============================================================================
 _SUSPICIOUS_PATTERNS = [
     ("base64_decode_pipe",   re.compile(r"base64\s+(-d|--decode)"),                "T1027",     "Obfuscated payload decode"),
     ("reverse_shell_bash",   re.compile(r"bash\s+-i\s+>&\s+/dev/tcp/"),            "T1059.004", "Bash /dev/tcp reverse shell"),
@@ -274,7 +243,6 @@ _SUSPICIOUS_PATTERNS = [
     }, "required": ["history_path"]},
 )
 def parse_bash_history(history_path, log_format="auto", command_contains=None, limit=500):
-    # Renamed from `format=` (Python builtin shadow). Behavior unchanged.
     p = _safe_resolve(history_path)
     if not p.exists():
         return {"error": "file_not_found", "path": str(p),
@@ -336,9 +304,6 @@ def parse_bash_history(history_path, log_format="auto", command_contains=None, l
     }
 
 
-# =============================================================================
-# parse_launchd_plist
-# =============================================================================
 @tool(
     name="parse_launchd_plist",
     description=(

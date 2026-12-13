@@ -1,5 +1,3 @@
-# Public detection signatures for exported events. The manifest identifies
-# the active rules independently of the application version.
 
 version: v2
 name: dfir-detection-pack
@@ -13,6 +11,6 @@ description: >
   event-log clearing), impact (ransomware shadow-copy deletion).
 sources:
   - https://github.com/SigmaHQ/sigma
-  - https://sigmahq.io/docs/basics/rules.html # Windows Security event patterns
-  - https://detection.fyi                     # SigmaHQ rule mirror / search
+  - https://sigmahq.io/docs/basics/rules.html
+  - https://detection.fyi
 rules_dir: rules

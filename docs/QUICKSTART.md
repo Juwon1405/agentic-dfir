@@ -4,7 +4,7 @@ Use a Linux analysis workstation with Python 3.10 or newer. The CLI reads
 a directory of prepared artifacts. You can use existing exports without
 installing a collector or downloading a dataset.
 
-These instructions apply to the 3.0.0 source tree. If you have an existing
+These instructions apply to the 3.1.0 source tree. If you have an existing
 workflow, read the [migration guide](./migration-v3.md) before running it.
 
 ## Install the analysis packages
@@ -21,7 +21,7 @@ python3 analyze.py --version
 python3 analyze.py --help
 ```
 
-Confirm that the version command prints `Agentic-DFIR 3.0.0`. Continue in
+Confirm that the version command prints `Agentic-DFIR 3.1.0`. Continue in
 this directory with the same virtual environment active. The native Python
 parsers work without optional external tools.
 The [operator guide](./operator-guide.md) covers the full installer, which

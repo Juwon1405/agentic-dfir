@@ -1,6 +1,5 @@
 name: benchmark-integrity
 
-# Block drift between ground-truth and the analysis code at CI time.
 on:
   push:
     paths:
@@ -27,15 +26,9 @@ jobs:
           python-version: '3.11'
 
       - name: Validate ground-truth integrity
-        # evidence_path existence + expected_function registration + host/evidence
-        # consistency. Non-zero exit on FAIL blocks the merge.
         run: python3 scripts/eval/validate_ground_truth.py
 
       - name: Regression - score case-01 (deterministic)
-        # Guard the scorer against breakage. demo runs the deterministic case-01
-        # walk and asserts a fixed result (recall 1.0, zero hallucinations,
-        # evidence integrity, containment), so any scorer/pipeline regression
-        # fails CI here.
         env:
           PYTHONPATH: dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src
         run: |

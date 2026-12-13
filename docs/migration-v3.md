@@ -1,4 +1,4 @@
-# Move an investigation workflow to Agentic-DFIR 3.0.0
+# Move an investigation workflow to Agentic-DFIR 3.1.0
 
 A successful command can mean **only the local check ran**. A live
 investigation requires an explicit choice of review mode. Keep older results
@@ -13,12 +13,12 @@ in a fresh environment. Run this command from the project directory.
 python3 analyze.py --version
 ```
 
-Expect `Agentic-DFIR 3.0.0`. Stop if the version differs. An older
+Expect `Agentic-DFIR 3.1.0`. Stop if the version differs. An older
 `--evidence` command may call a model immediately.
 
 ## Update commands and result readers
 
-| Task | Earlier workflow | 3.0.0 workflow |
+| Task | Earlier workflow | 3.1.0 workflow |
 |---|---|---|
 | Run without arguments | Started the available bundled evaluations. | Prints help. Choose `--all-samples` explicitly for live sample evaluation. |
 | Inspect evidence | `--evidence DIR` started live analysis. | `--evidence DIR --preflight` prints a local JSON inventory. Preflight is the default for `--evidence` and creates no run. |
@@ -60,9 +60,13 @@ python3 analyze.py --evidence "$EVIDENCE" --case-id CASE-001 \
     --out "$RESULTS" --preflight
 ```
 
-Check for `mode` equal to `preflight` and `agent_version` equal to `3.0.0`.
+Check for `mode` equal to `preflight` and `agent_version` equal to `3.1.0`.
 The inventory digest covers file metadata. Preserve the acquisition hashes
 separately to check the original file contents.
+
+## Review changes since 3.0
+
+Check `review.source_comparison` on reviewed candidates and handle `insufficient` even if the model returned `support`. Repeated file contents and missing source digests cannot establish corroboration. Check `partial_calls` and `tool_catalog_sha256` for each session. Existing commands continue to work. Install optional [packet and disk tools](./offline-adapters.md) separately.
 
 ## Opt into live review
 
@@ -88,7 +92,7 @@ from pathlib import Path
 
 directory = Path(sys.argv[1])
 summary = json.loads((directory / "summary.json").read_text())
-if summary.get("agent_version") != "3.0.0" or summary.get("stage") != "complete":
+if summary.get("agent_version") != "3.1.0" or summary.get("stage") != "complete":
     raise SystemExit("Check the run version and completion stage")
 report = json.loads((directory / "report.json").read_text())
 print(summary["status"], len(report["findings"]), len(report["unresolved"]))

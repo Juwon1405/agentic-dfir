@@ -1,16 +1,3 @@
-"""
-sift_adapters.yara — YARA scanner wrapper.
-
-Use YARA to check a single file or directory against a supplied rule set.
-
-Tool: yara (C binary)
-Source: https://github.com/VirusTotal/yara
-Example executable path: /usr/bin/yara
-
-Registered tools:
-    sift_yara_scan_file      Scan a single file
-    sift_yara_scan_dir       Recursively scan a directory
-"""
 from __future__ import annotations
 
 import re
@@ -25,14 +12,13 @@ from ._common import (
     safe_evidence_input,
 )
 
-YARA_TIMEOUT_SECONDS = 1800  # 30 min — large directory scans
+YARA_TIMEOUT_SECONDS = 1800
 
 
 def _yara_bin() -> str:
     return _which("yara", env_var="DFIR_YARA_BIN")
 
 
-# Format: <rulename> <filepath>  (default YARA output)
 _YARA_OUTPUT_RE = re.compile(r"^(?P<rule>[^\s]+)\s+(?P<path>.+)$")
 
 
@@ -92,7 +78,6 @@ def sift_yara_scan_file(
         matches = _parse_yara_output(result.stdout)
         duration_ms = result.duration_ms
     except Exception as e:
-        # YARA returns non-zero on syntax errors etc. Catch and report.
         return {
             "matches": [],
             "metadata": {
@@ -146,11 +131,10 @@ def sift_yara_scan_dir(
     rules = safe_evidence_input(rules_path)
     target = safe_evidence_input(target_dir)
 
-    cmd = [_yara_bin(), "-r"]   # recursive
+    cmd = [_yara_bin(), "-r"]
     if fast_mode:
         cmd.append("-f")
     if max_file_size > 0:
-        # YARA uses --max-file-size=BYTES on supported builds; -z is alias
         cmd.extend(["--max-file-size", str(max_file_size)])
     cmd.extend([str(rules), str(target)])
 

@@ -81,7 +81,7 @@ python3 analyze.py --version
 python3 scripts/healthcheck.py
 ```
 
-The version command should print `Agentic-DFIR 3.0.0`. The health check uses
+The version command should print `Agentic-DFIR 3.1.0`. The health check uses
 synthetic data. See [troubleshooting](./troubleshooting.md#installing-inside-a-virtual-environment-optional)
 if the packages resolve to a different interpreter.
 

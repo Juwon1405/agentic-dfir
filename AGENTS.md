@@ -51,7 +51,7 @@ python3 -m pytest dfir_corr/tests/ -q    # correlation engine
 
 # Live tool count / native / external split
 PYTHONPATH=dfir_mcp/src python3 -c "import dfir_mcp; t=dfir_mcp._REGISTRY; \
-s=[k for k in t if k.startswith('sift_')]; print(len(t), len(t)-len(s), len(s))"
+s=[k for k in t if k.startswith(('sift_', 'pcap_'))]; print(len(t), len(t)-len(s), len(s))"
 
 # Offline demo (deterministic, no API key)
 bash examples/demo-run.sh
@@ -82,14 +82,10 @@ no network, no API key. `dfir_corr/tests/` runs as its own pytest step.
 
 This repo never writes to or mutates the evidence tree. The standing rule: **never** commit real
 evidence, credentials, tokens, internal hostnames, company names, colleague
-names, or internal codenames. Intentional and allowed: the demo persona
-`yushin@siftworkstation`, `/home/yushin/...`, and the author handle
-`Juwon1405`.
-
-## Before finishing
+names, or internal codenames. Use synthetic fixtures and generic paths in examples.\n\n## Before finishing
 
 1. `python3 -m pytest tests/ dfir_corr/tests/ -q` → every test passes
 2. Tool surface still matches the set asserted by `tests/test_mcp_surface.py`
 3. `scripts/eval/demo.py` → recall 1.0 / hallucination 0 (no regression)
-4. English commit message + English code comments
+4. English commit messages and public documentation
 5. `grep` your touched surfaces for stale numbers/phrasing

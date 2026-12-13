@@ -1,10 +1,3 @@
-"""Agent controller and command-line entry points.
-
-For a prepared directory, analyze.py routes to investigation.py. Live
-investigations use a separate tool session for each role. The lower-level
-module CLI retains the scripted analyst and the single live loop for
-sample evaluation and transport checks.
-"""
 from __future__ import annotations
 
 import os
@@ -18,12 +11,9 @@ from pathlib import Path
 from dfir_audit import AuditLogger
 from dfir_mcp import call_tool
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 
-# =============================================================================
-# Progress tracker — written every iteration, never deleted
-# =============================================================================
 
 @dataclass
 class Hypothesis:
@@ -54,29 +44,16 @@ class ProgressTracker:
             f.write(json.dumps(asdict(snap), default=str, sort_keys=True) + "\n")
 
 
-# =============================================================================
-# Deterministic analyst loop — this is what the demo runs
-# =============================================================================
 
 @dataclass
 class Finding:
     finding_id: str
     description: str
     audit_ids: list = field(default_factory=list)
-    status: str = "confirmed"  # confirmed | unresolved | false_positive
+    status: str = "confirmed"
 
 
 class DeterministicAnalyst:
-    """A scripted senior analyst that exercises the playbook end-to-end.
-
-    The order of calls, the self-challenge trigger, and the contradiction
-    flagging are ALL the actual logic that dfir-agent runs. What's
-    'deterministic' is only the LLM reasoning — here we replace it with
-    pre-scripted hypotheses so the demo is reproducible.
-
-    This is the *same code path* the live agent will run; only the source
-    of the next-action decision differs.
-    """
 
     def __init__(self, audit: AuditLogger, progress: ProgressTracker, max_iter: int) -> None:
         self.audit = audit
@@ -86,36 +63,26 @@ class DeterministicAnalyst:
         self.findings: list[Finding] = []
         self.unresolved: list[str] = []
 
-    # ---- iteration primitive ----
     def _call(self, tool_name: str, inputs: dict, *,
               output_tokens: int = 500,
               finding_ids: list | None = None) -> tuple[dict, str]:
-        """Invoke an MCP tool AND log it. Returns (output, audit_id).
-
-        finding_ids forward-declares which findings this call will support
-        so the audit chain is queryable via `dfir-audit trace <fid>`.
-        """
         output = call_tool(tool_name, inputs)
         aid = self.audit.log(
             tool_name=tool_name,
             inputs=inputs,
             output=output,
             iteration=self.iteration,
-            token_count_in=len(json.dumps(inputs)) // 4,   # rough proxy
+            token_count_in=len(json.dumps(inputs)) // 4,
             token_count_out=output_tokens,
             finding_ids=finding_ids or [],
         )
         return output, aid
 
-    # ---- phases ----
     def run(self) -> dict:
-        # Hard cap: the controller refuses to exceed max_iter even if the
-        # playbook schedules additional phases. Exit path writes a closeout
-        # report so an early exit is still analyst-readable.
         phases = [
             self._phase_timeline,
             self._phase_hypothesis,
-            self._phase_validate_usb,  # triggers self-correction
+            self._phase_validate_usb,
             self._phase_finalize,
         ]
         for phase in phases:
@@ -140,8 +107,6 @@ class DeterministicAnalyst:
 
     def _phase_timeline(self) -> None:
         self.iteration += 1
-        # Pre-declare F-001 on the audit entry so `dfir-audit trace F-001`
-        # resolves to this exact MCP call.
         out, aid = self._call(
             "get_amcache",
             {"hive_path": "disk/Windows/AppCompat/Programs/Amcache.hve"},
@@ -185,18 +150,7 @@ class DeterministicAnalyst:
         self._alt = alt
 
     def _phase_validate_usb(self) -> None:
-        """The self-correction moment.
-
-        The agent validates the primary hypothesis against a source NOT
-        used to form it (USB history). If the USB timeline contradicts
-        the logon hypothesis, the correlation engine flags UNRESOLVED
-        and the agent must re-run with adjusted parameters.
-        """
         self.iteration += 1
-        # The USB call BEFORE we know if F-013 will be produced: we speculatively
-        # tag it, then drop the tag by rewriting the chain if no contradiction
-        # is found. We tag unconditionally; worst case the F-013 ID appears in
-        # an audit entry that did not ultimately produce it.
         out, aid = self._call(
             "analyze_usb_history",
             {"system_hive": "disk/Windows/System32/config/SYSTEM",
@@ -205,8 +159,6 @@ class DeterministicAnalyst:
         )
         ip_kvm_hits = out.get("ip_kvm_indicators", [])
         if ip_kvm_hits:
-            # Contradiction: an IP-KVM insertion PRECEDES the login window
-            # we built the primary hypothesis on.
             unresolved_msg = (
                 f"USB timeline contradicts login telemetry: IP-KVM insertion "
                 f"(VID={ip_kvm_hits[0]['vid']} PID={ip_kvm_hits[0]['pid']}) "
@@ -214,9 +166,6 @@ class DeterministicAnalyst:
             )
             self.unresolved.append(unresolved_msg)
 
-            # Self-correction: schedule iteration 2 of the USB phase with a
-            # wider time window. In the live agent this is where the LLM
-            # decides what to re-run; the playbook constrains that choice.
             self.iteration += 1
             out2, aid2 = self._call(
                 "analyze_usb_history",
@@ -227,9 +176,6 @@ class DeterministicAnalyst:
                 finding_ids=["F-013"],
             )
 
-            # Contradiction resolves: the IP-KVM pattern is the signature
-            # of remote-hands insider activity. Primary hypothesis is
-            # REPLACED, not smoothed.
             self.findings.append(Finding(
                 finding_id="F-013",
                 description="IP-KVM device inserted ~3 min before operator logon — remote-hands pattern",
@@ -251,7 +197,7 @@ class DeterministicAnalyst:
                 phase="cross_source_validation",
                 primary_hypothesis=self._primary,
                 alternative_hypothesis=self._alt,
-                unresolved=[],  # resolved by re-run
+                unresolved=[],
                 notes="Self-correction: USB contradiction resolved by widened time window. Hypothesis replaced.",
             ))
         else:
@@ -277,10 +223,6 @@ class DeterministicAnalyst:
         ))
 
     def _report(self) -> dict:
-        # Guard: when --max-iterations is small enough that
-        # _phase_hypothesis() never ran, self._primary / self._alt are
-        # unset. _forced_exit_closeout() already uses getattr defaults;
-        # mirror that here so the deterministic path is also crash-safe.
         primary = getattr(self, "_primary", None)
         alt = getattr(self, "_alt", None)
         return {
@@ -296,9 +238,6 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-# =============================================================================
-# CLI
-# =============================================================================
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dfir-agent",
@@ -310,7 +249,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["deterministic", "live"], default="deterministic",
                     help="deterministic: scripted analyst (for demo/accuracy). "
                          "live: Claude API talking to dfir-mcp via stdio.")
-    # Live-mode-only args (ignored in deterministic mode)
     ap.add_argument("--prompt", default="Investigate the bundled evidence "
                                         "and report any high-severity findings.",
                     help="(live mode) initial user prompt to Claude")
@@ -324,7 +262,6 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
 
     if args.mode == "live":
-        # Route to live controller (separate module to keep optional deps optional)
         from .live import live_run
         import asyncio
         return asyncio.run(live_run(
@@ -332,7 +269,6 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model, max_iter=args.max_iterations, dry_run=args.dry_run,
         ))
 
-    # Deterministic path (unchanged)
     audit_path = args.out / "audit.jsonl"
     progress_path = args.out / "progress.jsonl"
     report_path = args.out / "report.json"

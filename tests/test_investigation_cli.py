@@ -1,4 +1,3 @@
-"""Exercise the public CLI against synthetic evidence with no credentials."""
 from __future__ import annotations
 
 import os
@@ -12,11 +11,18 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def invoke(root: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
-    env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+    env = {
+        name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ
+    }
     env.update(HOME=str(root), PYTHONDONTWRITEBYTECODE="1")
     return subprocess.run(
         [sys.executable, str(REPO / "analyze.py"), *map(str, args)],
-        cwd=root, env=env, check=False, capture_output=True, text=True, timeout=20,
+        cwd=root,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
     )
 
 
@@ -36,11 +42,15 @@ def test_no_input_displays_help_without_running_samples(tmp_path):
 
 
 @pytest.mark.parametrize("flags", [(), ("--preflight",)])
-def test_keyless_preflight_leaves_evidence_and_output_untouched(tmp_path, evidence, flags):
+def test_keyless_preflight_leaves_evidence_and_output_untouched(
+    tmp_path, evidence, flags
+):
     event = evidence / "events.jsonl"
     before = (event.read_bytes(), event.stat().st_mtime_ns)
     out = tmp_path / "new results"
-    result = invoke(tmp_path, "--evidence", evidence, "--case-id", "CASE-001", "--out", out, *flags)
+    result = invoke(
+        tmp_path, "--evidence", evidence, "--case-id", "CASE-001", "--out", out, *flags
+    )
     assert result.returncode == 0, result.stderr
     assert not out.exists()
     assert list(evidence.iterdir()) == [event]
@@ -84,9 +94,36 @@ def test_live_without_credentials_stops_before_writing(tmp_path, evidence):
     out = tmp_path / "results"
     for choice in (("--single-model",), ("--review-model", "review-model")):
         result = invoke(
-            tmp_path, "--evidence", evidence, "--out", out, "--live",
-            "--model", "primary-model", *choice,
+            tmp_path,
+            "--evidence",
+            evidence,
+            "--out",
+            out,
+            "--live",
+            "--model",
+            "primary-model",
+            *choice,
         )
         assert result.returncode != 0
         assert "ANTHROPIC_API_KEY" in result.stderr
         assert not out.exists()
+
+
+def test_auth_status_omits_keys_and_local_paths(monkeypatch, capsys):
+    from dfir_agent import auth
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-prefix" + "x" * 18 + "tail")
+    monkeypatch.setattr(
+        auth,
+        "load_credentials",
+        lambda: {
+            "_path": "private-location",
+            "expires_at": 123,
+            "access_token": "private-placeholder",
+        },
+    )
+    auth.print_status()
+    output = capsys.readouterr()
+    assert "API key configured" in output.out
+    for term in ("synthetic", "tail", "private-location", "private-placeholder"):
+        assert term not in output.out + output.err

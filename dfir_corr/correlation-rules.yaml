@@ -1,23 +1,5 @@
-# correlation-rules.yaml — operator-tunable contradiction patterns for dfir_corr
-#
-# Each rule names a pair of event sources that should be mutually
-# exclusive (or jointly suspicious) within a time window. When
-# correlate_timeline() finds events from source_a and source_b
-# sharing an actor and falling inside window_seconds, it emits an
-# UNRESOLVED contradiction record using the rule's name.
-#
-# Operators can add, remove, or tune rules without touching Python.
-# The agent reads contradictions via the MCP wire (correlate_timeline)
-# and must either resolve them with additional evidence or report the
-# finding as UNRESOLVED with both sources cited.
-#
-# Maintained alongside the dfir_corr package (version tracked in its
-# pyproject.toml — not pinned here so it needn't be edited on every bump);
-# see Wiki/dfir-corr for
-# the architectural rationale.
 
 rules:
-  # ─── Insider-threat / remote-hands patterns ───────────────────────
 
   - name: ip_kvm_session_overlaps_vpn_session
     description: >
@@ -40,7 +22,6 @@ rules:
     window_seconds: 600
     severity: high
 
-  # ─── Living-off-the-land / process-tree anomaly ───────────────────
 
   - name: lolbin_followed_by_exfil
     description: >
@@ -52,7 +33,6 @@ rules:
     window_seconds: 60
     severity: high
 
-  # ─── Pass-the-Hash / lateral movement ─────────────────────────────
 
   - name: pth_with_timestomp_pre_existence
     description: >
@@ -65,7 +45,6 @@ rules:
     window_seconds: 300
     severity: high
 
-  # ─── Disk-vs-memory consistency ───────────────────────────────────
 
   - name: disk_process_exit_vs_memory_alive
     description: >
@@ -77,7 +56,6 @@ rules:
     window_seconds: 120
     severity: medium
 
-  # ─── Authentication anomaly ───────────────────────────────────────
 
   - name: kerberos_pkinit_anomalous_origin
     description: >
@@ -90,7 +68,6 @@ rules:
     window_seconds: 30
     severity: high
 
-  # ─── Supply-chain / signed-binary abuse ───────────────────────────
 
   - name: signed_vendor_binary_spawns_recon
     description: >
@@ -103,7 +80,6 @@ rules:
     window_seconds: 300
     severity: high
 
-  # ─── DCSync / domain-admin theft ──────────────────────────────────
 
   - name: dcsync_from_non_dc_host
     description: >
@@ -115,7 +91,6 @@ rules:
     window_seconds: 5
     severity: high
 
-  # ─── Log clearing ────────────────────────────────────────────────
 
   - name: log_clear_after_admin_action
     description: >

@@ -103,7 +103,7 @@ python3 -m pytest tests/ dfir_corr/tests/ -q
 # Tool surface — must exactly match the set asserted by tests/test_mcp_surface.py.
 # This prints the live total / native / external split:
 PYTHONPATH=dfir_mcp/src python3 -c "import dfir_mcp; t=dfir_mcp._REGISTRY; \
-s=[k for k in t if k.startswith('sift_')]; print(len(t), len(t)-len(s), len(s))"
+s=[k for k in t if k.startswith(('sift_', 'pcap_'))]; print(len(t), len(t)-len(s), len(s))"
 
 # Accuracy — must not regress: recall stays 1.0, hallucination stays 0
 python3 -m scripts.eval.demo
@@ -118,13 +118,9 @@ so none goes stale.
 ## OPSEC (this is a public repository)
 
 Never commit: company names, internal hostnames, colleague names, internal
-project codenames, credentials, tokens, or real evidence. The demo persona
-(`yushin@siftworkstation`, `/home/yushin/...`) and the author handle
-(`Juwon1405`) are intentional and fine. Everything else internal stays out.
+project codenames, credentials, tokens, or real evidence. Use synthetic fixtures and generic paths in examples.\n\n## Commit hygiene
 
-## Commit hygiene
-
-- English commit messages and English code comments. Explain *why*, not *what*.
+- Write commit messages and documentation in English. Keep implementation notes in public guides and out of code comments.
 - One logical change per commit.
 - After committing, `grep` for leftover stale phrasing across the surfaces you
   touched.

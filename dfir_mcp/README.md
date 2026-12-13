@@ -17,13 +17,10 @@ names. Mount the evidence read-only and store derived files separately.
 
 | Layer | Count | Source | When to use |
 |---|---:|---|---|
-| **Native** | 49 | Pure Python in `dfir_mcp/__init__.py` and the `_v04_expansion`, `_v05_supply_chain`, `_v06_macos_linux`, `_v07_sigma` and `_jsonl` modules | Use the installed Python packages and any required artifact exports |
-| **External adapters** | 25 | Subprocess wrappers in `dfir_mcp/sift_adapters/` | Install the specific executable required by the tool |
+| **Native** | 85 | Python readers in `src/dfir_mcp/` | Use supported artifacts or prepared exports |
+| **External adapters** | 35 | `sift_adapters/` and `_offline.py` | Check the executable for the selected operation |
 
-The registry lists all adapters, even when their binaries are missing.
-The `sift_` prefix is part of the API. A missing program raises
-`SiftToolNotFoundError` at call time. To check the number of registered
-tools, run the following command.
+Version 3.1.0 registers 120 MCP tools. Of the 29 `sift_` entries, four read raw disk images. The six `pcap_` entries read saved captures. Registration does not check executable availability. To inspect the current count, run the following command.
 
 ```bash
 PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
@@ -32,14 +29,18 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 ## The typed MCP surface
 
-Names below are the live registry, grouped the way `tests/test_mcp_surface.py` declares the exact expected set. Signatures, artifacts read, MITRE mapping and references for each function are in the [MCP function catalog](../docs/mcp-function-catalog.md).
+Use the [MCP function catalog](../docs/mcp-function-catalog.md) for native formats and the [tool reference](../docs/mcp-reference.md) for schemas.
 
 ### Native functions
+
+- **[Collection analysis](../docs/collection-analysis.md)** — Read inventories, text and message headers, compare file signatures, validate local Sigma rules, measure log gaps and correlate web and process timestamps. IIS W3C input uses the `#Fields` header. Use `extract_webroot_mft_timeline` to scope a file timeline to a web root.
+- **[Windows artifacts](../docs/windows-artifacts.md)** — Inspect EVTX headers or event exports, USN journal records, shortcuts, Jump Lists, PowerShell history, deleted-file metadata, accounts, UserAssist, SRUM, shadow copy inventories, WMI bindings, system versions and services. Cross-check creation times by entry and sequence.
+- **[Platform artifacts](../docs/platform-artifacts.md)** — Read macOS logs, prepared memory slices, CloudTrail and Recorder exports, systemd units, software inventories, environment names and Python startup files.
 
 - **JSON Lines exports** — `parse_jsonl_events` reads selected event fields from a bounded portion of a `.jsonl` or `.ndjson` file. Use the physical line number and SHA-256 digest to locate the record. Check the reported limits and rejected records before interpreting gaps.
 
 - **Windows execution & traces (4)** — `get_amcache` (AmCache.hve), `parse_prefetch`, `parse_shimcache` (Application Compatibility cache), `get_process_tree` (process tree from a snapshot CSV)
-- **Windows user activity (3)** — `analyze_usb_history` (SYSTEM hive + `setupapi.dev.log`), `parse_shellbags`, `extract_mft_timeline` (file creation times in an MFTECmd CSV export)
+- **Windows user activity (3)** — `analyze_usb_history` (SYSTEM hive + `setupapi.dev.log`), `parse_shellbags`, `extract_mft_timeline` (raw NTFS records or an MFTECmd CSV export, with inclusive creation-time bounds and optional `path_contains`)
 - **Windows system state (3)** — `list_scheduled_tasks`, `detect_persistence` (Run keys + Services + Tasks), `analyze_event_logs`
 - **Windows registry (1)** — `parse_registry_hive` (generic hive reader, added in v0.5.4)
 - **macOS (3)** — `parse_unified_log`, `parse_knowledgec` (KnowledgeC.db), `parse_fsevents`
@@ -54,7 +55,7 @@ Names below are the live registry, grouped the way `tests/test_mcp_surface.py` d
 - **Linux text logs + shell history (2, added in v0.7.1)** — `parse_linux_text_log` (apache/nginx access, syslog, messages, auditd dispatcher text), `parse_linux_shell_history` (bash/zsh, `HISTTIMEFORMAT`-aware)
 - **Sigma matcher (1, added in v1.1.0)** — `match_sigma_rules`, applies the versioned rule pack in [`dfir_sigma/`](../dfir_sigma/README.md) to parsed events
 
-### External adapters (25)
+### External adapters (35)
 
 | Adapter | Wraps |
 |---|---|
@@ -66,8 +67,10 @@ Names below are the live registry, grouped the way `tests/test_mcp_surface.py` d
 | `sift_amcacheparser_parse` | Eric Zimmerman AmcacheParser |
 | `sift_yara_scan_file` / `sift_yara_scan_dir` | YARA |
 | `sift_plaso_log2timeline` / `sift_plaso_psort` | Plaso |
+| `sift_tsk_partition_table`, `sift_tsk_fs_stat`, `sift_tsk_fls_list`, `sift_tsk_icat_extract` | The Sleuth Kit |
+| `pcap_capture_info`, `pcap_conversations`, `pcap_dns_queries`, `pcap_http_requests`, `pcap_protocol_hierarchy`, `pcap_tls_handshakes` | capinfos and TShark |
 
-That is 12 Volatility 3, 9 Eric Zimmerman, 2 YARA and 2 Plaso adapters. All functions return structured JSON, with cursor/limit arguments on high-volume readers. Evidence inputs are constrained to `DFIR_EVIDENCE_ROOT`; Plaso storage outputs are constrained to `DFIR_DERIVED_ROOT` so generated timelines do not modify evidence.
+See [Offline packet and disk analysis](../docs/offline-adapters.md) for the four `sift_tsk_` entries and six `pcap_` entries. They require a POSIX host with `/dev/fd`. The disk tools use a single raw image. Packet tools read a saved capture. Plaso storage outputs stay under `DFIR_DERIVED_ROOT`.
 
 ## The schema
 
@@ -93,7 +96,7 @@ Path arguments go through `_safe_resolve`, which:
 - Resolves the path relative to `EVIDENCE_ROOT` and refuses anything that lands outside it — this is what rejects `..` segments and absolute paths outside the root
 - Returns the resolved absolute path inside `EVIDENCE_ROOT` if and only if the resolution stayed inside the read-only mount
 
-Violations raise `PathTraversalAttempt`. `EVIDENCE_ROOT` is read once from the `DFIR_EVIDENCE_ROOT` environment variable (default `/mnt/evidence`). The external adapters import the same `EVIDENCE_ROOT`, `_safe_resolve` and `_sha256` helpers, so they share one sandbox with the native functions.
+Violations raise `PathTraversalAttempt`. The server reads `DFIR_EVIDENCE_ROOT` at import time and defaults to `/mnt/evidence`. Mount the evidence read-only and isolate external parsers.
 
 ## Pagination
 
@@ -150,7 +153,7 @@ Each new tool needs the following checks.
 
 - JSON Schema for inputs
 - Unit tests against reference data (or registration tests for adapters)
-- Documented failure modes (`SiftToolNotFoundError` for missing binaries, `SiftToolFailedError` for non-zero exit or timeout, `PathTraversalAttempt` for escapes)
+- Documented failure modes including path rejection and missing executables. The disk and packet adapters report `tool_not_found`. Other families raise `SiftToolNotFoundError`.
 - SHA-256 audit chain compatibility
 
 ## Adding a function
@@ -160,7 +163,7 @@ Use the [contribution checklist](../CONTRIBUTING.md) when adding a tool.
 1. Read-only by construction (no write paths in the implementation)
 2. Use `_safe_resolve` for any path argument
 3. JSON schema declared through the `@tool` decorator
-4. Cursor-paginated output for anything that can be large
+4. Bounded output with explicit limits and truncation or cursor information
 5. Exact-set tests updated — `tests/test_mcp_surface.py::test_registered_tools_are_exact_set` and `tests/test_mcp_bypass.py::test_surface_is_exact_positive_and_negative_set` — plus a negative test where the function introduces a new argument class
 6. Synthetic fixtures for the supported inputs
 7. The [MCP function catalog](../docs/mcp-function-catalog.md) and [Platform support](../docs/platform-support.md) updated
@@ -178,6 +181,12 @@ dfir_mcp/
     ├── _v06_macos_linux.py        # macOS quarantine, Linux cron, DNS tunneling (3 functions)
     ├── _v07_sigma.py              # match_sigma_rules
     ├── server.py                  # dependency-free JSON-RPC 2.0 stdio server
+    ├── _artifacts.py              # shared schema and bounded export readers
+    ├── _collections.py            # inventories, email and Sigma validation
+    ├── _timeline.py               # NTFS, W3C and time correlations
+    ├── _windows.py                # Windows artifacts and exports
+    ├── _platforms.py              # macOS, Linux, cloud and endpoint exports
+    ├── _offline.py                # raw images and packet capture adapters
     ├── _jsonl.py                  # bounded JSON Lines event metadata
     ├── server_stdio.py            # MCP-SDK stdio server (used by live mode)
     └── sift_adapters/

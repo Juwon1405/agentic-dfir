@@ -1,5 +1,3 @@
-"""Verify both transports with synthetic inputs and no external binaries."""
-
 import asyncio
 import json
 

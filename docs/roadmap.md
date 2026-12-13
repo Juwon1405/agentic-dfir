@@ -1,6 +1,6 @@
 # Roadmap
 
-Version 3.0.0 focuses on investigations using prepared evidence. This source
+Version 3.1.0 focuses on investigations using prepared evidence. This source
 tree contains the new workflow. See the [migration guide](./migration-v3.md)
 for changes to commands and report readers. The historical release table
 below records earlier versions.
@@ -9,7 +9,7 @@ below records earlier versions.
 
 | Phase | Focus | Status |
 |---|---|---|
-| [Phase 1](#phase-1--agentic-dfir) | Examine collected evidence and review individual findings | Earlier releases and version 3.0.0 |
+| [Phase 1](#phase-1--agentic-dfir) | Examine collected evidence and review individual findings | Earlier releases and version 3.1.0 |
 | [Phase 2](#phase-2--agentic-detection-engineering) | Examine gaps in detection coverage | Proposal |
 | [Phase 3](#phase-3--agentic-soc) | Explore supervised triage and response | Design |
 | [Phase 4](#phase-4--broader-agentic-security) | Explore other security workflows | Possible direction |
@@ -245,6 +245,7 @@ These entries describe earlier releases. See the [changelog](../CHANGELOG.md) fo
 | 2026-06-15 | **v1.2.0** | Sigma pack **v2 (11 rules)** — DCSync, Golden Ticket, ransomware shadow-copy deletion, web-shell creation, local account creation, Kerberoasting, AS-REP roasting, HID insertion, remote exec, event-log clearing — plus **model-aware authentication** (`dfir-auth`: Haiku → OAuth subscription, Sonnet/Opus → metered API), persistent install aliases (`dfir-pull`, `dfir-auth`), unified per-case ledger, case-02 ground-truth fix (Hadi #1 = Windows XAMPP; recall 0% → 60%). **73 typed MCP tools (48 native + 25 external adapters).** |
 | 2026-09-05 | **v2.0.0** | Project renamed to **Agentic-DFIR**: packages `dfir_audit` / `dfir_mcp` / `dfir_agent` / `dfir_corr` / `dfir_playbook` / `dfir_sigma`, `DFIR_*` environment variables, `dfir-*` CLI aliases. Major bump because import paths changed. |
 | 2026-12-14 | **v3.0.0** | Local preflight for prepared evidence, two-model review, separate audit chains, JSON Lines parsing and targeted Sigma checks. See the [migration guide](./migration-v3.md). |
+| 2026-12-14 | **v3.1.0** | 120 registered tools, file-type hints, packet and disk adapters, and stronger source checks during review. |
 
 The bundled ground truth today is 11 cases (8 self-evaluation + 3
 external-evaluation), 94 findings, 102 MITRE technique references, 66 unique

@@ -1,20 +1,3 @@
-"""Append-only benchmark run history.
-
-The per-run comparison files (MODEL-COMPARISON.md, SUMMARY.md) are *snapshots*
-— each run overwrites them with the latest table.
-That's the right behavior for "what does the agent score right now". But it
-throws away the trend: you can't see whether a change helped or hurt run over
-run.
-
-This module keeps a single append-only ledger — out/benchmarks/HISTORY.md —
-that BOTH the self and external harnesses write one row to at the end of every
-run. Rows are timestamped (UTC) and never overwritten, so the file is a
-chronological record of every benchmark execution: tier, models, case count,
-mean recall, and per-model recall. Newest rows are appended at the bottom.
-
-A machine-readable mirror (HISTORY.jsonl) is written alongside it — one JSON
-object per line — so trends can be parsed/plotted without scraping markdown.
-"""
 from __future__ import annotations
 
 import datetime as _dt
@@ -57,16 +40,6 @@ def _fmt_pct(v: float | None) -> str:
 
 
 def append_run(tier: str, rows: list[dict], models: list[str]) -> None:
-    """Append one row summarizing this run to HISTORY.md and HISTORY.jsonl.
-
-    tier   : "self" or "external" (free text, shown in the table).
-    rows   : the per-case result dicts the harness already builds (each carries
-             'model' and 'recall'; recall is a 0..1 float or None).
-    models : the models this run covered, in order.
-
-    Never raises into the caller: a history-write failure must not fail the
-    benchmark itself. Best-effort by design.
-    """
     try:
         _HISTORY_MD.parent.mkdir(parents=True, exist_ok=True)
 
@@ -83,7 +56,6 @@ def append_run(tier: str, rows: list[dict], models: list[str]) -> None:
             m.split("-")[1] if "-" in m else m for m in models
         ) or "—"
 
-        # Markdown ledger: create with header if missing, else append a row.
         if not _HISTORY_MD.exists():
             _HISTORY_MD.write_text(_HEADER)
         row_md = (f"| {ts} | {tier} | {models_str} | {n_cases} | "
@@ -91,7 +63,6 @@ def append_run(tier: str, rows: list[dict], models: list[str]) -> None:
         with _HISTORY_MD.open("a") as f:
             f.write(row_md)
 
-        # JSONL mirror for parsing/plotting.
         record = {
             "timestamp": ts,
             "tier": tier,
@@ -102,5 +73,5 @@ def append_run(tier: str, rows: list[dict], models: list[str]) -> None:
         }
         with _HISTORY_JSONL.open("a") as f:
             f.write(_json.dumps(record) + "\n")
-    except Exception:  # noqa: BLE001 — never break the benchmark over a log line
+    except Exception:
         pass

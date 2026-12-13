@@ -1,5 +1,3 @@
-# Agentic-DFIR — Senior Analyst Playbook v1
-# Target: insider-threat and DPRK IT-worker-style patterns
 
 version: 1
 name: senior-analyst-v1
@@ -9,10 +7,6 @@ target_case_class:
   - remote_hands_ip_kvm
   - living_off_the_land_execution
 
-# ---------------------------------------------------------
-# Phase sequence — strict order. The agent is forbidden
-# from skipping ahead until the current phase is closed.
-# ---------------------------------------------------------
 sequence:
   - phase: volatile_first
     rationale: |
@@ -23,9 +17,9 @@ sequence:
       CI fixture evidence path), get_process_tree gives the parent-child
       chain without a full memory dump.
     mcp_calls:
-      - sift_vol3_windows_pstree    # process tree (memory image)
-      - sift_vol3_windows_netscan   # active sockets (memory image)
-      - get_process_tree             # CSV-based fallback (no memory image needed)
+      - sift_vol3_windows_pstree
+      - sift_vol3_windows_netscan
+      - get_process_tree
     exit_criteria:
       - memory_artifacts_enumerated: true
       - suspicious_processes_listed: true
@@ -83,10 +77,6 @@ sequence:
       - all_findings_have_audit_id: true
       - unresolved_items_documented: true
 
-# ---------------------------------------------------------
-# Self-challenge — the heart of senior-analyst judgment.
-# Triggered every N iterations OR on specific events.
-# ---------------------------------------------------------
 self_challenge:
   trigger_every_iterations: 2
   trigger_on_events:
@@ -103,9 +93,6 @@ self_challenge:
     - reduce_confidence_by_0_2
     - schedule_additional_mcp_call
 
-# ---------------------------------------------------------
-# Termination — what "done" looks like.
-# ---------------------------------------------------------
 termination:
   normal_exit:
     - all_phases_completed: true
@@ -115,10 +102,6 @@ termination:
     - max_iterations_reached: true
     - on_forced_exit_write: closeout_report_with_unresolved_items
 
-# ---------------------------------------------------------
-# Evidence integrity — enforced by architecture, documented
-# here only for transparency to reviewers.
-# ---------------------------------------------------------
 evidence_integrity:
   mount_mode: ro,noload
   forbidden_operations:

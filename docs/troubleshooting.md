@@ -94,17 +94,21 @@ Velociraptor at all.)
 
 ### An external adapter raises `SiftToolNotFoundError`
 
-The 25 external adapters shell out to external binaries (yara, `vol`, MFTECmd, …).
-`scripts/healthcheck.py` only confirms that the adapters are *registered*, not
-that their backing binaries are installed. Run
-`python3 scripts/check_sift_tools.py` for an available / missing table, install
-the missing tool (or re-run `bash scripts/install.sh`, which stages yara,
-Volatility 3, Plaso and the EZ Tools), or point the adapter at an existing
-binary with the matching `DFIR_*_BIN` override (`DFIR_VOLATILITY3_BIN`,
-`DFIR_YARA_BIN`, `DFIR_MFTECMD_BIN`, `DFIR_EVTXECMD_BIN`, `DFIR_PECMD_BIN`,
-`DFIR_RECMD_BIN`, `DFIR_AMCACHEPARSER_BIN`, `DFIR_LOG2TIMELINE_BIN`,
-`DFIR_PSORT_BIN`). A missing binary is not fatal: the native `dfir_mcp` tools
-still work.
+Version 3.1.0 registers 35 external adapters even when their executables are unavailable. Run `python3 scripts/check_sift_tools.py` in the server environment. For Volatility 3, the Windows utilities, Plaso or YARA, check the [binary overrides](./sift-adapter-layer.md#how-each-adapter-resolves-its-binary).
+
+### A disk or capture tool returns `tool_not_found`
+
+The four `sift_tsk_` and six `pcap_` entries use absolute PATH directories outside the evidence tree. Check that the server has access to `/dev/fd` and the required executable. See [Offline packet and disk analysis](./offline-adapters.md) for executable names, timeout and output limits. A missing program leaves the corresponding evidence unexamined.
+
+### EVTX results have record IDs but no event IDs
+
+The native `parse_evtx` reader reports record headers for binary input. Use a flat event export for event IDs and providers or use `sift_evtxecmd_parse` for decoded events. See [Windows artifacts](./windows-artifacts.md).
+
+### An MFT or web log timeline is incomplete
+
+Use a raw NTFS table with 1,024-, 2,048- or 4,096-byte FILE records and 512-byte fixups, or an MFTECmd CSV. Check `skipped_records`, incomplete parent paths and the inclusive creation-time window. Clear `path_contains` to verify whether it excluded expected records. Retain the `#Fields` header for W3C logs. See [Collection analysis](./collection-analysis.md).
+
+For Unified Log, CloudTrail or Recorder input, compare the exported fields and timestamp offsets with [Platform artifacts](./platform-artifacts.md).
 
 ### Live mode credentials
 
@@ -114,7 +118,7 @@ run without a key.
 
 ### A successful command produced no findings file
 
-Check whether the output contains `"mode": "preflight"`. In version 3.0.0
+Check whether the output contains `"mode": "preflight"`. In version 3.1.0
 a successful preflight prints an inventory without creating an investigation
 directory. For an authorized live run, choose `--live` and either
 `--review-model ID` or `--single-model`. Read the
@@ -136,15 +140,13 @@ ends by provoking exactly this message as its bypass test.
 
 ### `ToolNotFound: 'parse_X' is not exposed by dfir-mcp` for a function you expected
 
-Either a typo, or the function is not on the surface (for example something in
-`tests/_pending/` that is not shipped yet). List what is registered:
+Check the spelling and the Python environment used by the server. List the registered names with the same interpreter.
 
 ```bash
 python3 -c "from dfir_mcp import list_tools; print([t['name'] for t in list_tools()])"
 ```
 
-The catalog with one line per function is
-[MCP function catalog](./mcp-function-catalog.md).
+Use the [MCP tool reference](./mcp-reference.md) to verify arguments and defaults.
 
 ### `PathTraversalAttempt: path escapes evidence root`
 
@@ -171,7 +173,7 @@ default is 25), or give the agent a more specific lead with
 
 ### Context-window exhaustion
 
-`dfir-mcp` pre-parses tool output and returns cursor-paginated JSON. If context exhaustion still occurs:
+Some readers support cursors. Others return bounded previews. Check the tool schema and the reported truncation status before reducing the analysis scope.
 
 - Reduce `--max-iterations`
 - Narrow the time window on `extract_mft_timeline`
@@ -243,6 +245,6 @@ Security-relevant reports follow [`SECURITY.md`](../SECURITY.md) instead.
 
 - [Quick start](./QUICKSTART.md)
 - [Operator guide](./operator-guide.md)
-- [Linux workstation setup](./running-on-sift.md)
+- [Linux setup](./running-on-sift.md)
 - [Live mode](./live-mode.md)
 - [FAQ](./faq.md)

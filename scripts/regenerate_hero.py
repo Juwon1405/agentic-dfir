@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Render the README, documentation and social covers from one illustration.
-
-Run python3 scripts/regenerate_hero.py with Pillow installed. The artwork is
-synthetic. The renderer never opens an evidence file or needs a network connection.
-"""
 
 from __future__ import annotations
 
@@ -19,7 +14,6 @@ SCALE = 2
 
 
 def face(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    """Use Avenir Next on macOS and a portable sans serif elsewhere."""
     avenir = Path("/System/Library/Fonts/Avenir Next.ttc")
     if avenir.is_file():
         return ImageFont.truetype(avenir, size, index=0 if bold else 5)
@@ -41,7 +35,6 @@ def label(
     color: str,
     bold: bool = False,
 ) -> None:
-    """Fit each line by its ink bounds so the illustration stays clear."""
     while size > 0:
         font = face(size, bold)
         tracking = round(size * (-0.05 if bold else -0.015))
@@ -57,7 +50,6 @@ def label(
 
 
 def backdrop(w: int, h: int, cx: int, cy: int) -> Image.Image:
-    """Build a soft pool of light behind the slides and a faded reference grid."""
     base = Image.new("RGB", (w, h), "#081427")
     radius = int(w * 0.43)
     light = Image.radial_gradient("L").point(
@@ -79,7 +71,6 @@ def backdrop(w: int, h: int, cx: int, cy: int) -> Image.Image:
 
 
 def trace(draw: ImageDraw.ImageDraw, x: int, y: int, unit: int) -> None:
-    """Three paths meet at a single observation."""
     for sign in (-1, 0, 1):
         row = y + sign * unit
         draw.line(

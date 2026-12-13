@@ -1,25 +1,3 @@
-"""
-v0.6 expansion: macOS quarantine + Linux cron + cross-platform DNS tunneling.
-
-Three new typed forensic functions registered on the dfir_mcp surface via @tool.
-Imported by dfir_mcp/__init__.py at module load time.
-
-  - parse_macos_quarantine   (macOS)         — LSQuarantineEvent download provenance
-  - parse_linux_cron_jobs    (Linux)         — system/user crontabs + cron.d/cron.{hourly,daily,weekly,monthly}
-  - detect_dns_tunneling     (cross-platform) — Iodine/dnscat2 / high-entropy DNS C2 heuristics
-
-References (all open / public):
-  • Sarah Edwards — mac4n6.com QuarantineV2 schema research
-  • Apple Developer Library — Launch Services Reference (kLSQuarantineEvent*)
-  • crontab(5) — POSIX cron syntax
-  • Red Hat RHEL Security Guide ch.7 — anacron, cron.d directory layout
-  • Iodine paper — Yarrin & Andersson 2009 (DNS tunneling over A/CNAME/NULL records)
-  • Paul A. Vixie — RFC 1035 (DNS) + RFC 3833 (DNS threat model)
-  • FOR572 — Advanced Network Forensics (DNS C2 detection patterns)
-  • Splunk Security Essentials — DNS tunneling detection rule patterns
-  • MITRE ATT&CK: T1204 (User Execution), T1053.003 (Cron), T1071.004 (DNS),
-    T1568.002 (Domain Generation Algorithms), T1572 (Protocol Tunneling)
-"""
 from __future__ import annotations
 import math
 import re
@@ -31,12 +9,7 @@ from pathlib import Path
 from dfir_mcp import tool, _safe_resolve, _sha256, _parse_ts
 
 
-# =============================================================================
-# parse_macos_quarantine
-# =============================================================================
 
-# Browser/app bundle IDs commonly seen as legitimate downloaders.
-# Anything outside this list, or sourced from outside-browser apps, gets flagged.
 _KNOWN_BROWSERS = {
     "com.apple.Safari",
     "com.google.Chrome",
@@ -53,7 +26,6 @@ _KNOWN_BROWSERS = {
     "us.zoom.xos",
 }
 
-# Suspicious origin URL patterns
 _SUSPICIOUS_URL_PATTERNS = [
     (re.compile(r"\.(zip|dmg|pkg|tar\.gz|tgz|7z)$", re.I), "archive_download"),
     (re.compile(r"\.(sh|command|bash|py|rb|pl|js)$", re.I), "script_download"),
@@ -107,7 +79,6 @@ def parse_macos_quarantine(
     cursor: int = 0,
     limit: int = 200,
 ):
-    """Read LSQuarantineEvent rows and surface download provenance + risk flags."""
     db_path = _safe_resolve(quarantine_db_path)
     if not db_path.exists():
         return {
@@ -122,14 +93,11 @@ def parse_macos_quarantine(
     start_dt = _parse_ts(time_window_start) if time_window_start else None
     end_dt = _parse_ts(time_window_end) if time_window_end else None
 
-    # Open read-only; copy to temp if needed to avoid locking the live DB
     events_out = []
     try:
-        # Use URI mode for read-only open
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
-        # CFAbsoluteTime epoch = 2001-01-01 UTC
         CFAT_EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
         cur.execute("""
             SELECT
@@ -158,17 +126,12 @@ def parse_macos_quarantine(
     for r in rows:
         ts_cfat = r["ts_cfat"]
         if ts_cfat is None or ts_cfat == 0.0:
-            # Null / zero CFAbsoluteTime in the LSQuarantine row means the
-            # downloader didn't record a timestamp — NOT that the event
-            # happened at the CFAT epoch (2001-01-01). Surface it as
-            # unknown rather than misdating to 2001.
             ts_dt = None
             ts_iso = None
         else:
             ts_dt = CFAT_EPOCH + timedelta(seconds=ts_cfat)
             ts_iso = ts_dt.isoformat()
 
-        # Window filtering only applies when we actually know the time.
         if ts_dt is not None:
             if start_dt and ts_dt < start_dt:
                 continue
@@ -181,10 +144,8 @@ def parse_macos_quarantine(
         origin_url = r["origin_url"] or ""
 
         flags = []
-        # Flag 1: non-browser downloader
         if agent_bundle and agent_bundle not in _KNOWN_BROWSERS:
             flags.append("non_browser_downloader")
-        # Flag 2-N: URL patterns (check both data_url and origin_url)
         for url in (data_url, origin_url):
             if not url:
                 continue
@@ -221,11 +182,7 @@ def parse_macos_quarantine(
     }
 
 
-# =============================================================================
-# parse_linux_cron_jobs
-# =============================================================================
 
-# Suspicious cron content patterns
 _CRON_SUSPICIOUS_PATTERNS = [
     (re.compile(r"\bcurl\b.*?\|\s*(?:bash|sh|python|perl)", re.I), "curl_pipe_shell"),
     (re.compile(r"\bwget\b.*?\|\s*(?:bash|sh|python|perl)", re.I), "wget_pipe_shell"),
@@ -254,7 +211,6 @@ _CRON_FILE_LOCATIONS = [
 
 
 def _scan_cron_file(path: Path, kind: str):
-    """Parse a single cron file/directory entry and return list of jobs."""
     jobs = []
     if not path.exists():
         return jobs
@@ -275,26 +231,13 @@ def _scan_cron_file(path: Path, kind: str):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        # Skip env-var lines like FOO=bar (no schedule prefix). The
-        # original one-liner `if "=" in line.split()[0] if line.split()`
-        # parsed correctly but was hard to read; explicit form below
-        # also avoids mistakenly skipping lines whose first token is a
-        # schedule keyword that happens to contain '=' (e.g. malformed).
         _toks = line.split()
         if (_toks
                 and "=" in _toks[0]
                 and not _toks[0].startswith(("@", "*", "0", "1", "2",
                                               "3", "4", "5", "6"))):
             continue
-        # /etc/crontab and /etc/cron.d/* have an extra user field
-        # but /etc/cron.hourly/* are direct executables — different parse rules
         if kind in ("system_hourly", "system_daily", "system_weekly", "system_monthly"):
-            # The file itself IS the script. Capturing a single arbitrary
-            # line as the `command` is misleading — an analyst could read
-            # that one line and think it's the whole story. Instead, mark
-            # the file as the executable and flag against its entire
-            # content. This branch processes the script once (we still
-            # `break` after the single emission) but uses the full text.
             full_lines = content.splitlines()
             full_flags = _flag_cron_command(content)
             jobs.append({
@@ -309,14 +252,10 @@ def _scan_cron_file(path: Path, kind: str):
                 "lineno": lineno,
                 "flags": full_flags,
             })
-            break  # one entry per script file; content was scanned wholesale
+            break
         else:
-            # crontab-format: minute hour dom month dow [user] command
             parts = line.split(None, 6 if kind in ("system_crontab", "system_cron_d") else 5)
             if line.startswith("@"):
-                # @reboot, @hourly, @daily, @yearly etc. — single schedule token
-                # system_crontab/cron.d format: @sched user command
-                # user-spool format:            @sched command
                 p = line.split(None, 2 if kind in ("system_crontab", "system_cron_d") else 1)
                 if kind in ("system_crontab", "system_cron_d"):
                     if len(p) < 3:
@@ -326,7 +265,7 @@ def _scan_cron_file(path: Path, kind: str):
                     if len(p) < 2:
                         continue
                     sched = p[0]
-                    user = path.name  # user-spool uses filename as username
+                    user = path.name
                     cmd = p[1]
             elif len(parts) >= (7 if kind in ("system_crontab", "system_cron_d") else 6):
                 if kind in ("system_crontab", "system_cron_d"):
@@ -335,7 +274,7 @@ def _scan_cron_file(path: Path, kind: str):
                     cmd = parts[6]
                 else:
                     sched = " ".join(parts[:5])
-                    user = path.name  # user-spool uses filename as username
+                    user = path.name
                     cmd = parts[5]
             else:
                 continue
@@ -354,7 +293,6 @@ def _scan_cron_file(path: Path, kind: str):
 
 
 def _flag_cron_command(cmd: str) -> list[str]:
-    """Apply suspicious-pattern checks to a single cron command string."""
     flags = []
     for pat, label in _CRON_SUSPICIOUS_PATTERNS:
         if pat.search(cmd):
@@ -402,7 +340,6 @@ def parse_linux_cron_jobs(
     scanned_paths = []
 
     for relpath, kind in _CRON_FILE_LOCATIONS:
-        # join evidence_root with the standard path
         joined = root / relpath.lstrip("/")
         scanned_paths.append(str(joined))
         all_jobs.extend(_scan_cron_file(joined, kind))
@@ -424,9 +361,6 @@ def parse_linux_cron_jobs(
     }
 
 
-# =============================================================================
-# detect_dns_tunneling
-# =============================================================================
 
 def _shannon_entropy(s: str) -> float:
     if not s:
@@ -436,8 +370,6 @@ def _shannon_entropy(s: str) -> float:
     return -sum((c / n) * math.log2(c / n) for c in counts.values())
 
 
-# Public suffix shortlist — common TLDs we want to extract the parent domain from.
-# Not exhaustive (no Public Suffix List dependency), but covers 95% of common cases.
 _TWO_LEVEL_SUFFIXES = {
     "co.uk", "co.jp", "co.kr", "co.nz", "co.za", "co.in",
     "com.au", "com.br", "com.cn", "com.tw", "com.hk", "com.sg",
@@ -448,27 +380,18 @@ _TWO_LEVEL_SUFFIXES = {
 
 
 def _parent_domain(fqdn: str) -> str:
-    """Return the registered parent domain of an FQDN (heuristic, no PSL)."""
     parts = fqdn.lower().rstrip(".").split(".")
     if len(parts) <= 2:
         return ".".join(parts)
-    # check two-level suffix
     if ".".join(parts[-2:]) in _TWO_LEVEL_SUFFIXES and len(parts) >= 3:
         return ".".join(parts[-3:])
     return ".".join(parts[-2:])
 
 
-# DNS query log format — common patterns we handle:
-# bind9: 14-May-2026 10:23:45.123 client @0x7f... 10.0.0.1#54321 (a.example.com): query: a.example.com IN A +E(0)K (10.0.0.2)
-# dnsmasq: May 14 10:23:45 host dnsmasq[1234]: query[A] a.example.com from 10.0.0.1
-# unified format heuristic: pull last token ending in .ext-like, lowercased
 
 _DNS_QUERY_PATTERNS = [
-    # bind9 query log
     re.compile(r"query:\s+([a-zA-Z0-9._\-]+)\s+IN\s+(\w+)"),
-    # dnsmasq
     re.compile(r"query\[(\w+)\]\s+([a-zA-Z0-9._\-]+)\s+from"),
-    # generic FQDN extraction (last resort)
     re.compile(r"\b([a-zA-Z0-9_\-]+(?:\.[a-zA-Z0-9_\-]+){2,})\b"),
 ]
 
@@ -541,7 +464,7 @@ def detect_dns_tunneling(
         }
 
     sha = _sha256(log_path)
-    queries = []  # all parsed (fqdn, qtype, line_no)
+    queries = []
     flagged = []
 
     try:
@@ -550,7 +473,6 @@ def detect_dns_tunneling(
                 fqdn = None
                 qtype = None
 
-                # try bind9 pattern
                 m = _DNS_QUERY_PATTERNS[0].search(line)
                 if m:
                     fqdn = m.group(1).lower()
@@ -561,7 +483,6 @@ def detect_dns_tunneling(
                         qtype = m.group(1).upper()
                         fqdn = m.group(2).lower()
                     else:
-                        # generic fallback
                         m = _DNS_QUERY_PATTERNS[2].search(line)
                         if m:
                             fqdn = m.group(1).lower()
@@ -575,7 +496,6 @@ def detect_dns_tunneling(
 
                 queries.append((fqdn, qtype, lineno))
 
-                # per-query flags
                 labels = fqdn.split(".")
                 subdomain_labels = labels[:-2] if len(labels) > 2 else []
                 qflags = []
@@ -583,20 +503,18 @@ def detect_dns_tunneling(
                 for lbl in subdomain_labels:
                     if len(lbl) > long_label_threshold:
                         qflags.append("long_label")
-                    if len(lbl) >= 8:  # entropy meaningful only above this
+                    if len(lbl) >= 8:
                         ent = _shannon_entropy(lbl)
                         if ent > entropy_threshold:
                             qflags.append("high_entropy_label")
-                            break  # one flag per query is enough
+                            break
 
                 if qtype in ("TXT", "NULL", "CNAME") and len(subdomain_labels) >= 1:
                     qflags.append(f"rare_qtype_{qtype}")
 
-                # well-known tool signatures
                 if any("dnscat" in lbl for lbl in subdomain_labels):
                     qflags.append("dnscat2_signature")
                 if subdomain_labels and subdomain_labels[0].startswith("io") and len(subdomain_labels[0]) > 40:
-                    # iodine prefixes with base32-encoded data
                     qflags.append("iodine_signature_candidate")
 
                 if qflags:
@@ -617,7 +535,6 @@ def detect_dns_tunneling(
             "error": f"log read error: {e}",
         }
 
-    # Volume analysis: count queries per parent domain
     by_parent = Counter(_parent_domain(fqdn) for fqdn, _, _ in queries)
     high_volume = [
         {"parent_domain": pd, "query_count": cnt}

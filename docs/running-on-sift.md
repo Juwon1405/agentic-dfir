@@ -19,7 +19,7 @@ and a separate, private results directory.
 ## Step 2 — Install Agentic-DFIR
 
 Use the [Python installation](./QUICKSTART.md#install-the-analysis-packages)
-in the 3.0.0 source directory. The optional
+in the 3.1.0 source directory. The optional
 [full installer](./operator-guide.md#optional-full-linux-installer)
 can update the checkout, download external tools and change system packages.
 
@@ -40,7 +40,7 @@ python3 analyze.py --version
 python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Expect version `3.0.0`. Set `ANTHROPIC_API_KEY` securely only when authorized
+Expect version `3.1.0`. Set `ANTHROPIC_API_KEY` securely only when authorized
 to use the live API. Continue to [Step 6](#step-6--run-against-your-own-case)
 to investigate your collection. Steps 4 and 5 are optional offline checks.
 

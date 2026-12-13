@@ -30,17 +30,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# Make this importable as a module (scripts.eval.download) or runnable directly
 try:
     from .datasets import DATASETS
 except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from datasets import DATASETS
 
-# Shared browser-like headers for EVERY request, including resumed range
-# requests. Some hosts (notably NIST CFReDS via its CDN) return HTTP 403 to
-# default bot/library User-Agents, so a realistic UA is required for the
-# download to succeed at all.
 DEFAULT_HTTP_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like "
@@ -51,10 +46,8 @@ DEFAULT_HTTP_HEADERS = {
     "Connection": "keep-alive",
 }
 
-CONCAT_CHUNK = 8 * 1024 * 1024  # 8 MB streaming concat chunk
+CONCAT_CHUNK = 8 * 1024 * 1024
 
-# Accept both the registry key (cfreds_hacking_case) and the friendly short
-# alias (cfreds) on the command line.
 _ALIAS = {d["short"]: key for key, d in DATASETS.items()}
 
 
@@ -84,8 +77,6 @@ def _checksum(path: Path, algo: str) -> str:
 
 
 def _build_request(url: str, *, extra_headers: dict | None = None) -> urllib.request.Request:
-    """Build a Request carrying the shared browser-like headers (plus any
-    per-request additions such as a Range header for resume)."""
     headers = dict(DEFAULT_HTTP_HEADERS)
     if extra_headers:
         headers.update(extra_headers)
@@ -93,8 +84,6 @@ def _build_request(url: str, *, extra_headers: dict | None = None) -> urllib.req
 
 
 def check_url(url: str, *, timeout: int = 30) -> tuple[bool, str]:
-    """HEAD-like reachability probe using the shared headers. Returns
-    (ok, detail). Falls back to a 1-byte ranged GET when HEAD is rejected."""
     try:
         req = _build_request(url)
         req.method = "HEAD"
@@ -102,21 +91,19 @@ def check_url(url: str, *, timeout: int = 30) -> tuple[bool, str]:
             size = r.headers.get("Content-Length", "?")
             return True, f"HTTP {r.status} size={size}"
     except urllib.error.HTTPError as e:
-        if e.code in (403, 405, 501):  # HEAD not allowed -> try a tiny ranged GET
+        if e.code in (403, 405, 501):
             try:
                 req = _build_request(url, extra_headers={"Range": "bytes=0-0"})
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     return True, f"HTTP {r.status} (ranged GET)"
-            except Exception as e2:  # noqa: BLE001
+            except Exception as e2:
                 return False, f"{type(e2).__name__}: {e2}"
         return False, f"HTTP {e.code} {e.reason}"
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
 
 def _download(url: str, dst: Path, *, resume: bool = True) -> None:
-    """Streaming HTTP download with optional resume. Uses the shared headers
-    on both the initial and the resumed (Range) request."""
     extra: dict[str, str] = {}
     mode = "wb"
     existing = 0
@@ -133,7 +120,7 @@ def _download(url: str, dst: Path, *, resume: bool = True) -> None:
     with urllib.request.urlopen(req, timeout=60) as r, dst.open(mode) as f:
         total = int(r.headers.get("Content-Length", 0)) + existing
         got = existing
-        chunk = 1 * 1024 * 1024  # 1 MB
+        chunk = 1 * 1024 * 1024
         last_print = 0
         while True:
             buf = r.read(chunk)
@@ -141,7 +128,7 @@ def _download(url: str, dst: Path, *, resume: bool = True) -> None:
                 break
             f.write(buf)
             got += len(buf)
-            if got - last_print > 50 * 1024 * 1024:  # every 50 MB
+            if got - last_print > 50 * 1024 * 1024:
                 pct = (100 * got / total) if total else 0
                 print(f"       {_human(got)} / {_human(total)} ({pct:.1f}%)")
                 last_print = got
@@ -150,10 +137,6 @@ def _download(url: str, dst: Path, *, resume: bool = True) -> None:
 
 
 def concat_parts(part_paths: list[Path], joined: Path, *, chunk: int = CONCAT_CHUNK) -> Path:
-    """Pure-Python streaming concatenation of split image parts (replaces the
-    shell ``cat part.001 part.002 ... > joined``). Streams in ``chunk``-sized
-    blocks via shutil.copyfileobj so arbitrarily large images never load into
-    memory, and works identically on Linux, macOS, and Windows."""
     missing = [str(p) for p in part_paths if not p.is_file()]
     if missing:
         raise FileNotFoundError(f"missing split parts: {missing}")
@@ -168,11 +151,6 @@ def concat_parts(part_paths: list[Path], joined: Path, *, chunk: int = CONCAT_CH
 
 def download(short: str, dest_dir: str | Path, *, verify: bool = True,
              dry_run: bool = False) -> Path:
-    """Download a dataset by short name. Return the path to the joined image.
-
-    With ``dry_run=True`` no bytes are fetched: the plan (URLs, target paths,
-    reassembly, checksums) is printed and the destination directory is returned.
-    """
     short = _resolve_key(short)
     spec = DATASETS[short]
     dest = Path(dest_dir) / short
@@ -196,7 +174,6 @@ def download(short: str, dest_dir: str | Path, *, verify: bool = True,
 
     dest.mkdir(parents=True, exist_ok=True)
 
-    # Disk space check (need at least 2x size to allow joining)
     free_gb = shutil.disk_usage(dest).free / (1024**3)
     needed_gb = spec["size_gb"] * 2.2
     if free_gb < needed_gb:
@@ -205,12 +182,6 @@ def download(short: str, dest_dir: str | Path, *, verify: bool = True,
             f"(parts + joined image + headroom)."
         )
 
-    # Fetch each part. No checksum verification: these are public benchmark
-    # datasets, not evidence under chain-of-custody. Mirror hashes drift
-    # (archive.org re-wraps E01s) and a benchmark doesn't need forensic
-    # integrity checks — if you ever need to prove integrity for a real case
-    # you verify the acquisition hash by hand. So we just ensure each part is
-    # present and non-empty; if it's missing we download it, otherwise we reuse.
     for url, part_name, _algo, _expected in part_urls:
         dst_part = dest / part_name
         if dst_part.exists() and dst_part.stat().st_size > 0:
@@ -219,12 +190,11 @@ def download(short: str, dest_dir: str | Path, *, verify: bool = True,
             continue
         try:
             _download(url, dst_part)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"  FAIL {part_name}: {e}")
             print(f"  -> fetch manually from {spec['homepage']} and place under {dest}")
             raise
 
-    # Reassemble split parts with a pure-Python streaming concat (no shell).
     joined = dest / spec["joined_name"]
     part_paths = [dest / name for (_u, name, _a, _e) in part_urls]
     if spec.get("reassemble_cmd") and len(part_paths) > 1 and not joined.exists():
@@ -232,8 +202,6 @@ def download(short: str, dest_dir: str | Path, *, verify: bool = True,
         concat_parts(part_paths, joined)
         print(f"  [ok] joined size: {_human(joined.stat().st_size)}")
 
-    # No joined-image checksum either (see note above): just confirm the
-    # reassembled image exists and is non-empty.
     if joined.exists():
         print(f"\n  [ok] joined image ready ({_human(joined.stat().st_size)})")
 
@@ -283,7 +251,7 @@ def main():
     for t in targets:
         try:
             download(t, args.dest, verify=not args.no_verify, dry_run=args.dry_run)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"\nfailed to fetch {t}: {e}", file=sys.stderr)
             sys.exit(1)
 

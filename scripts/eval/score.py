@@ -45,7 +45,6 @@ _TECH_RE = re.compile(r"T\d{4}(?:\.\d{3})?", re.IGNORECASE)
 
 
 def _techniques(text_or_list) -> set[str]:
-    """Pull ATT&CK technique IDs out of any shape (list, dict, string)."""
     out: set[str] = set()
     if text_or_list is None:
         return out
@@ -65,8 +64,6 @@ def _techniques(text_or_list) -> set[str]:
 
 
 def _with_parents(techs: set[str]) -> set[str]:
-    """Add the parent technique of every sub-technique so T1059.001 and T1059
-    are considered a match in either direction."""
     expanded = set(techs)
     for t in techs:
         if "." in t:
@@ -75,12 +72,9 @@ def _with_parents(techs: set[str]) -> set[str]:
 
 
 def _gt_techniques(finding: dict) -> set[str]:
-    # truth.json findings carry 'mitre_attack'; be liberal in case a field
-    # name varies.
     for key in ("mitre_attack", "mitre_tactics", "mitre", "attack"):
         if key in finding:
             return _techniques(finding[key])
-    # last resort: scan the whole finding text
     return _techniques(json.dumps(finding))
 
 
@@ -91,9 +85,6 @@ def _model_techniques(finding: dict) -> set[str]:
     return _techniques(json.dumps(finding))
 
 
-# Common words to ignore when matching technique-less external claims by
-# keyword. Keeps the match anchored on distinctive nouns (tool names, account
-# names, file names) rather than filler.
 _STOP = {
     "the", "and", "for", "with", "from", "this", "that", "have", "has", "was",
     "were", "are", "his", "her", "their", "system", "user", "account", "file",
@@ -110,16 +101,10 @@ def score(findings_path: Path, truth_path: Path) -> dict:
         model = json.loads(findings_path.read_text())
     except FileNotFoundError:
         model = []
-    if isinstance(model, dict):  # in case a report.json was passed
+    if isinstance(model, dict):
         model = model.get("findings", [])
 
     model_tech_sets = [_with_parents(_model_techniques(f)) for f in model]
-    # For external cases the ground truth often carries no ATT&CK technique
-    # (NIST CFReDS answers like "registered owner is Greg Schardt" are facts,
-    # not techniques). Those cases instead flag which findings are reachable
-    # with the current toolset via directly_detectable_v053. We pre-compute a
-    # lowercased text blob per model finding so technique-less ground truth can
-    # still be matched by claim keywords.
     model_text = [
         " ".join(str(f.get(k, "")) for k in
                  ("title", "claim", "evidence_summary", "summary", "finding")).lower()
@@ -127,25 +112,12 @@ def score(findings_path: Path, truth_path: Path) -> dict:
     ]
 
     detected = 0
-    scorable = 0          # GT findings we can fairly score against this toolset
+    scorable = 0
     per_gt = []
     matched_model_idx: set[int] = set()
     for g in gt:
         g_tech = _with_parents(_gt_techniques(g))
         has_tech = bool(g_tech)
-        # A finding is scorable if it carries a technique OR is explicitly
-        # marked reachable by the current tools. External truth uses the flag;
-        # self truth uses techniques. When the flag is present and False, the
-        # finding needs a tool we haven't built yet -> not scorable (excluded
-        # from the denominator, not counted as a miss). When the flag is
-        # absent (self cases), fall back to technique presence. A "partial"
-        # flag means the artifact is reachable with the current toolset but
-        # only some of the claim's facts surface (e.g. CFReDS "web-based email
-        # mrevilrulez@yahoo.com" — the agent can recover the account name from
-        # disk artifacts even if it can't reconstruct the full webmail session).
-        # Partial is scorable: it's fair to expect the agent to surface the
-        # detectable part. Anything else stringy/unknown falls back to technique
-        # presence rather than silently dropping out of the denominator.
         flag = g.get("directly_detectable_v053")
         if flag is True or flag == "partial":
             is_scorable = True
@@ -163,8 +135,6 @@ def score(findings_path: Path, truth_path: Path) -> dict:
                         hit = True
                         matched_model_idx.add(i)
             else:
-                # technique-less but detectable (external): match by the
-                # distinctive nouns in the ground-truth claim.
                 claim = (g.get("claim") or g.get("title") or "").lower()
                 import re as _re
                 keys = [w for w in _re.findall(r"[a-z0-9.\\-]{4,}", claim)
@@ -190,7 +160,6 @@ def score(findings_path: Path, truth_path: Path) -> dict:
         "gt_total": gt_total,
         "gt_scorable": scorable,
         "gt_detected": detected,
-        # The scorable subset includes flagged claims without ATT&CK IDs.
         "recall": round(detected / scorable, 4) if scorable else None,
         "recall_over_all": round(detected / gt_total, 4) if gt_total else None,
         "model_findings": len(model),
@@ -213,7 +182,6 @@ def main() -> int:
     result = score(args.findings, args.truth)
 
     if args.json:
-        # drop the verbose per_gt for the compact line
         compact = {k: v for k, v in result.items() if k != "per_gt"}
         print(json.dumps(compact))
         return 0
@@ -234,7 +202,7 @@ def main() -> int:
     print("per ground-truth finding:")
     for g in result["per_gt"]:
         if not g["scorable"]:
-            mark = "–"  # excluded: needs an unbuilt tool, or no technique
+            mark = "–"
         elif g["detected"]:
             mark = "✓"
         else:

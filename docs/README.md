@@ -80,3 +80,10 @@ after editing. The banner uses a separate illustration.
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — how to contribute, and what is not accepted
 - [`SECURITY.md`](../SECURITY.md) — reporting a guardrail bypass
 - [`LICENSE`](../LICENSE) — MIT
+
+## Artifact guides
+
+- [Collection searches, email, NTFS and web timelines](./collection-analysis.md)
+- [Windows binary artifacts and exports](./windows-artifacts.md)
+- [macOS, Linux and cloud exports](./platform-artifacts.md)
+- [Offline packet and disk analysis](./offline-adapters.md)

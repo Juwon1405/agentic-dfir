@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [3.1.0] — 2026-12-14 — Collection analysis and evidence review
+
+- Add 36 native tools, four disk image adapters and six packet capture adapters.
+  The [MCP reference](docs/mcp-reference.md) lists all 120 tools.
+- Read raw NTFS file records and W3C log headers. Report incomplete coverage
+  and keep process correlations separate from causal findings.
+- Suggest tools from the complete filename inventory. Compare the catalog
+  between the analyst and reviewer sessions and flag partial responses.
+- Require different file content and full source digests for corroboration.
+  Keep repeated evidence and missing digests in the unresolved list.
+- Add synthetic artifact tests and the [migration guide](docs/migration-v3.md)
+  for report readers.
+
 ## [3.0.0] — 2026-12-14 — Investigation and independent evidence checks
 
 ### Migration
@@ -1484,7 +1497,20 @@ re-baseline. Tracked at issue #44.
 
 All notable changes to Agentic-DFIR are recorded here.
 
-## [Unreleased] — 2026-04-30
+## [Unreleased]
+
+## [3.1.0] — 2026-12-14 — Collection analysis and evidence review
+
+- Add 36 native tools, four disk image adapters and six packet capture adapters.
+  The [MCP reference](docs/mcp-reference.md) lists all 120 tools.
+- Read raw NTFS file records and W3C log headers. Report incomplete coverage
+  and keep process correlations separate from causal findings.
+- Suggest tools from the complete filename inventory. Compare the catalog
+  between the analyst and reviewer sessions and flag partial responses.
+- Require different file content and full source digests for corroboration.
+  Keep repeated evidence and missing digests in the unresolved list.
+- Add synthetic artifact tests and the [migration guide](docs/migration-v3.md)
+  for report readers. — 2026-04-30
 
 ### Added — v0.4 Linux + macOS expansion (4 new functions, 31 → 35)
 

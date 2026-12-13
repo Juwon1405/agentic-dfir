@@ -1,10 +1,3 @@
-"""Tests for match_sigma_rules — the consolidated Sigma pack matcher (v0.7).
-
-These run against the real dfir_sigma/ pack and a small synthetic event log, so
-they exercise rule loading, the condition evaluator, and the |contains modifier
-without depending on any case's evidence.
-"""
-
 import json
 import sys
 from pathlib import Path
@@ -18,11 +11,6 @@ import dfir_mcp
 
 
 def _run(tmp_path, events, monkeypatch):
-    """Write events to a JSONL under a temp evidence root and run the matcher.
-
-    Patch EVIDENCE_ROOT in place (no module reload — reload would un-register
-    the @tool decorators from the submodules).
-    """
     log = tmp_path / "events.jsonl"
     log.write_text("\n".join(json.dumps(e) for e in events))
     monkeypatch.setattr(dfir_mcp, "EVIDENCE_ROOT", tmp_path)
@@ -31,8 +19,6 @@ def _run(tmp_path, events, monkeypatch):
 
 def test_pack_loads_and_reports_version(tmp_path, monkeypatch):
     r = _run(tmp_path, [{"event_type": "noop"}], monkeypatch)
-    # Read the expected version from the manifest so a pack bump (v1 -> v2 -> …)
-    # never breaks this test: assert the matcher reports what pack.yml declares.
     _manifest = (REPO / "dfir_sigma" / "pack.yml").read_text()
     _expected = next(
         (
@@ -47,7 +33,6 @@ def test_pack_loads_and_reports_version(tmp_path, monkeypatch):
 
 
 def test_hid_keyboard_insertion_fires_t1200(tmp_path, monkeypatch):
-    # A keyboard-class USB insertion (IP-KVM / BadUSB presents as HID keyboard).
     events = [
         {
             "event_type": "usb_insert",
@@ -63,7 +48,6 @@ def test_hid_keyboard_insertion_fires_t1200(tmp_path, monkeypatch):
 
 
 def test_storage_usb_does_not_fire_hid_rule(tmp_path, monkeypatch):
-    # A mass-storage USB insertion is NOT a keyboard — HID rule must stay silent.
     events = [
         {
             "event_type": "usb_insert",
