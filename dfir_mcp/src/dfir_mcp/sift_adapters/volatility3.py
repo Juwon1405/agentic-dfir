@@ -1,11 +1,10 @@
 """
 sift_adapters.volatility3 — Volatility 3 wrapper for memory forensics.
 
-Wraps Volatility 3 v2.27+ (the version on the current SIFT Workstation) plugins.
-The agent gets typed access to the 12 highest-yield plugins for IR triage,
-spanning Windows / Linux / macOS dumps.
+These adapters wrap Volatility 3 v2.27+ plugins for Windows, Linux
+and macOS memory images.
 
-Plugin coverage (matches the memory-forensics-vol3 cheatsheet):
+Plugin mapping:
 
   Windows:
     sift_vol3_windows_pslist        windows.pslist.PsList
@@ -27,7 +26,8 @@ Plugin coverage (matches the memory-forensics-vol3 cheatsheet):
     sift_vol3_mac_bash              mac.bash.Bash               (in-memory bash history)
 
 Resolution:
-    DFIR_VOLATILITY3_BIN env var -> shutil.which('vol') -> SiftToolNotFoundError
+    DFIR_VOLATILITY3_BIN env var -> shutil.which('vol') -> installer directories
+    Raise SiftToolNotFoundError if no executable is available.
 
 All output is parsed from Volatility's CSV/JSON renderer into a list of dicts.
 The LLM never sees raw column-aligned text (which is hard to disambiguate

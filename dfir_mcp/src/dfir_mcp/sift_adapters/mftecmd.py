@@ -1,19 +1,18 @@
 """
 sift_adapters.mftecmd — Eric Zimmerman MFTECmd wrapper.
 
-MFTECmd parses Windows $MFT into structured CSV. It's the de-facto MFT parser
-on the SIFT Workstation.
+MFTECmd exports records from the Windows $MFT to CSV.
 
 Tool: MFTECmd.exe (Windows .NET) or MFTECmd (cross-platform .NET 6 build)
 Source: https://github.com/EricZimmerman/MFTECmd
-On SIFT: bundled in /opt/EricZimmermanTools/
+Example tool directory: /opt/EricZimmermanTools/
 
-What we expose:
+Registered tools:
     sift_mftecmd_parse        Parse $MFT to structured rows
     sift_mftecmd_timestomp    Find $SI < $FN anomalies (T1070.006)
 
-The timestomp detection here pairs with the [Cheatsheet] mft-timestomp-detection
-in GitNote/Resources/.
+Treat timestamp differences as leads. Check the original record and
+consider other explanations before attributing deliberate changes.
 """
 from __future__ import annotations
 

@@ -1,15 +1,13 @@
 """
 sift_adapters.evtxecmd — Eric Zimmerman EvtxECmd wrapper.
 
-EvtxECmd parses Windows EVTX files into structured JSON / CSV. It's the
-preferred EVTX parser on the SIFT Workstation (the alternative being
-python-evtx for pure-Python or libevtx).
+EvtxECmd parses Windows event logs and can filter records by event ID.
 
 Tool: EvtxECmd (.NET 6 cross-platform)
 Source: https://github.com/EricZimmerman/evtx
-On SIFT: bundled in /opt/EricZimmermanTools/
+Example tool directory: /opt/EricZimmermanTools/
 
-What we expose:
+Registered tools:
     sift_evtxecmd_parse        Parse a single EVTX or directory to structured rows
     sift_evtxecmd_filter_eids  Convenience: parse + filter to specific Event IDs
 """
@@ -160,7 +158,7 @@ def sift_evtxecmd_parse(evtx_path: str, limit: int = 10000) -> dict[str, Any]:
     }
 
 
-# The "heavy 12" EIDs from [Cheatsheet] evtx-threat-hunting-2026.md
+# Event IDs used by the default filter.
 _DEFAULT_HEAVY_HITTERS = [
     "4624", "4625", "4634", "4647", "4648", "4672", "4688",
     "4697", "4698", "4702", "4720", "4732", "4769", "5140", "5145",
@@ -175,7 +173,7 @@ _DEFAULT_HEAVY_HITTERS = [
     name="sift_evtxecmd_filter_eids",
     description=(
         "Parse EVTX file(s) and filter to specific Event IDs. By default "
-        "returns the 'heavy hitter' EIDs that catch ~80% of intrusions: "
+        "selects common logon, process, service and script events including "
         "4624/4625/4648/4672/4688/4697 etc. + Sysmon 1/3/11/13 + PowerShell 4104."
     ),
     schema={

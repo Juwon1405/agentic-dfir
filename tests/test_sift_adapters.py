@@ -1,7 +1,7 @@
 """
-test_sift_adapters.py — Verify SIFT adapters are registered and behave correctly.
+test_sift_adapters.py — Verify external adapters are registered and behave correctly.
 
-These tests do NOT require the SIFT tools to actually be installed — they
+These tests do NOT require the external tools to actually be installed — they
 verify:
 
   1. All adapters successfully register with dfir_mcp's tool registry
@@ -11,7 +11,7 @@ verify:
   5. EVIDENCE_ROOT sandbox boundary is shared with native adapters
 
 This pairs with test_mcp_bypass.py — same architectural guarantees apply
-to SIFT adapters as to native ones.
+to external adapters as to native ones.
 """
 import os
 import sys
@@ -79,11 +79,11 @@ def test_all_sift_adapters_registered():
 
 
 def test_sift_adapters_dont_clobber_native_tools():
-    """SIFT adapter names must not collide with native dfir_mcp tool names."""
+    """external adapter names must not collide with native dfir_mcp tool names."""
     registered = [t["name"] for t in list_tools()]
     # No duplicates allowed
     assert len(registered) == len(set(registered))
-    # SIFT adapters all start with sift_
+    # external adapters all start with sift_
     sift_count = sum(1 for n in registered if n.startswith("sift_"))
     assert sift_count == len(EXPECTED_SIFT_TOOLS)
 
@@ -104,7 +104,7 @@ def test_each_sift_adapter_has_valid_schema():
 
 
 def test_path_traversal_blocked_in_sift_adapters():
-    """SIFT adapters must reject path traversal attempts."""
+    """external adapters must reject path traversal attempts."""
     for malicious in ["../etc/passwd", "/etc/shadow", "..\\..\\Windows\\System32"]:
         try:
             safe_evidence_input(malicious)
@@ -117,7 +117,7 @@ def test_path_traversal_blocked_in_sift_adapters():
 
 
 def test_null_byte_blocked_in_sift_adapters():
-    """SIFT adapters must reject null bytes in paths."""
+    """external adapters must reject null bytes in paths."""
     try:
         safe_evidence_input("evidence\x00../etc/passwd")
         raise AssertionError("null byte path accepted")
@@ -180,14 +180,14 @@ def test_sift_adapter_count_matches_documentation():
     registered = [t["name"] for t in list_tools() if t["name"].startswith("sift_")]
     # If this fails after adding new adapters, update the README count too
     assert len(registered) == 25, (
-        f"SIFT adapter count drifted to {len(registered)}. "
+        f"external adapter count drifted to {len(registered)}. "
         f"Update README.md, CHANGELOG.md, and Wiki accordingly. "
         f"Tools: {sorted(registered)}"
     )
 
 
 def test_total_tool_count_native_plus_sift():
-    """Native 35 + SIFT 25 = 60. If this drifts, update README hero numbers."""
+    """Keep the native tool count aligned with the reviewed MCP surface."""
     all_tools = [t["name"] for t in list_tools()]
     # Negative — confirm no native tools were accidentally renamed
     native = [t for t in all_tools if not t.startswith("sift_")]
@@ -195,7 +195,7 @@ def test_total_tool_count_native_plus_sift():
     # drift silently (e.g. someone removes a function and the test
     # still passes because the floor is several years out of date).
     # Exact equality catches both regressions and unannounced additions.
-    assert len(native) == 48, f"Native tool count drifted to {len(native)} (expected 48)"
+    assert len(native) == 49, f"Native tool count drifted to {len(native)} (expected 49)"
 
 
 if __name__ == "__main__":
@@ -207,4 +207,4 @@ if __name__ == "__main__":
     test_missing_tool_raises_clean_error()
     test_sift_adapter_count_matches_documentation()
     test_total_tool_count_native_plus_sift()
-    print("✓ All SIFT adapter tests passed")
+    print("✓ All external adapter tests passed")

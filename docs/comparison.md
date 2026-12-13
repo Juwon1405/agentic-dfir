@@ -29,10 +29,10 @@ deliberately does not, and vice versa.
 │  (senior-analyst playbook, self-correction, audit chain)    │
 ├─────────────────────────────────────────────────────────────┤
 │  Prompt-first baseline agent                                │
-│  MCP plumbing between AI and SIFT tools                     │
+│  MCP interface to forensic tools                            │
 ├─────────────────────────────────────────────────────────────┤
-│  SANS SIFT Workstation — 200+ DFIR tools                    │
-│  volatility · plaso · MFTECmd · PECmd · tshark · ...        │
+│  Linux analysis workstation with optional external tools    │
+│  volatility / plaso / MFTECmd / PECmd / tshark / ...        │
 ├─────────────────────────────────────────────────────────────┤
 │  Velociraptor / KAPE / Timesketch / GRR                     │
 │  Collection, triage, timeline visualization                 │
@@ -90,11 +90,10 @@ Plaso is the gold standard for "I want every artifact parsed".
 extracted data*. Plaso has no reasoning loop, no MITRE mapping, no
 contradiction detection. They're complementary.
 
-**Could they integrate?** They already do at the adapter level: the
-`sift_plaso_log2timeline` and `sift_plaso_psort` adapters wrap Plaso on a SIFT
-host (see the [SIFT adapter layer](./sift-adapter-layer.md)), and running
-Plaso first to produce the timeline, then `dfir-corr` to correlate against
-it, is a plausible workflow. Plaso → CSV → `correlate_timeline` works today.
+**How do they integrate?** The optional `sift_plaso_log2timeline` and
+`sift_plaso_psort` adapters run Plaso on a Linux analysis workstation.
+Export the timeline as CSV and convert the rows to event dictionaries
+before passing them to `correlate_timeline` in `dfir-corr`. See [External tool adapters](./sift-adapter-layer.md).
 
 https://github.com/log2timeline/plaso
 
@@ -106,7 +105,7 @@ working DFIR analyst on Windows.
 **Overlaps:** `dfir-mcp`'s Windows parsers (`get_amcache`, `parse_prefetch`,
 `parse_shellbags`, `extract_mft_timeline`) are *modeled on* the field
 semantics these tools use. Naming and output structure aligned for operator
-familiarity. Nine SIFT adapters (`sift_mftecmd_*`, `sift_evtxecmd_*`,
+familiarity. Nine external tool adapters (`sift_mftecmd_*`, `sift_evtxecmd_*`,
 `sift_pecmd_*`, `sift_recmd_*`, `sift_amcacheparser_parse`) wrap the tools
 themselves when they are installed.
 
@@ -194,8 +193,8 @@ model is encoded in the playbook.
 
 ## The Agentic-DFIR thesis — where it differs from a prompt-first agent
 
-A prompt-first baseline agent and Agentic-DFIR share the top-layer category
-(AI agent on SIFT). The difference is how guardrails are enforced:
+Both approaches use AI to examine forensic evidence. The table compares
+how they enforce safeguards.
 
 | Concern | Prompt-first baseline agent | Agentic-DFIR |
 |---|---|---|
@@ -237,7 +236,7 @@ architectural enforcement. The full argument is in
 | Visualize a multi-host timeline with a team | Timesketch / Plaso |
 | Run an autonomous AI triage of a disk image with an architectural safety guarantee | **Agentic-DFIR** |
 | Detect known attack patterns from Sigma rules at SIEM scale | Splunk / Elastic / Chronicle |
-| Have an AI senior-analyst-style loop produce a courtroom-traceable report | **Agentic-DFIR** |
+| Review evidence citations and unresolved findings from a live investigation | **Agentic-DFIR** |
 
 The two use cases where Agentic-DFIR is the right answer are the ones above
 in bold. For everything else, reach for the tool that was built for that
@@ -249,5 +248,5 @@ under a safety-enforced agent loop.
 - [About the name](./about-the-name.md)
 - [Architecture-first vs prompt-first](./architecture-first-vs-prompt-first.md)
 - [Architecture](./architecture.md)
-- [SIFT adapter layer](./sift-adapter-layer.md) — how the SIFT tools named above are wrapped
+- [External tool adapters](./sift-adapter-layer.md) — how the adapters call the tools listed above
 - [Roadmap](./roadmap.md) — Phase 2 `dfir-synth` and Phase 3 `dfir-responder`

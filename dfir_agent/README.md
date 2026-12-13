@@ -1,6 +1,15 @@
 # dfir-agent
 
-`dfir-agent` is the wrapper loop that orchestrates the agent's reasoning: it loads the senior-analyst playbook, maintains the hypothesis tracker, runs the iteration controller under a hard cap, and emits the analyst-readable report. It is the only Python package in the project that contains *control flow* for the agent — the other four (`dfir_mcp`, `dfir_corr`, `dfir_audit`, `dfir_playbook`) are typed surfaces, helpers, or data. This page explains what the package owns, the CLI as it exists in the current tree, the loop, the two execution modes, how credentials are resolved, and how the playbook reaches the model.
+For prepared evidence directories, use
+[`analyze.py --evidence DIR`](../docs/investigations.md).
+[`investigation.py`](./src/dfir_agent/investigation.py) checks inputs,
+creates a separate directory per live run and coordinates the two roles.
+[`review.py`](./src/dfir_agent/review.py) records tool calls, checks citations
+and reconciles the findings. The role instructions live in
+[`investigation.yaml`](../dfir_playbook/investigation.yaml).
+
+The rest of this page covers the lower-level `python3 -m dfir_agent` CLI,
+its deterministic demo and the live controller used in sample evaluations.
 
 ## What it owns
 
@@ -26,15 +35,9 @@ The agent is deliberately small. The deterministic control flow — loop, hypoth
 ## CLI
 
 ```bash
-export DFIR_EVIDENCE_ROOT=/path/to/evidence_root      # evidence root is an env var, not a flag
-python3 -m dfir_agent \
-    --case <case-id> \
-    --out ./out/<case-id>/ \
-    --mode deterministic \
-    --max-iterations 10
-
-# live mode (Claude API over MCP stdio); --dry-run swaps in a scripted mock, no key needed
-python3 -m dfir_agent --case <case-id> --out ./out/<case-id>/ --mode live [--model <id>] [--prompt "..."] [--dry-run]
+export DFIR_EVIDENCE_ROOT="$PWD/examples/case-studies/self-evaluation/case-01/evidence_root"
+python3 -m dfir_agent --case case-01 --out ./out/demo --mode deterministic
+python3 -m dfir_agent --case case-01 --out ./out/smoke --mode live --dry-run
 ```
 
 Flags, as reported by `python3 -m dfir_agent --help`:
@@ -58,7 +61,7 @@ Outputs, by mode:
 | `deterministic` | `audit.jsonl` (SHA-256 chain, verified at exit — the process exits 1 if the chain fails), `progress.jsonl` (one snapshot per iteration), `report.json` (`primary_hypothesis`, `alternative_hypothesis`, `findings` — each with `finding_id`, `description`, `audit_ids` and `status` (`confirmed`, `unresolved` or `false_positive`) — `unresolved`, `iterations`) |
 | `live` | `live_transcript.txt` (the model's final text), `live_tool_calls.jsonl` (one line per MCP call), `live_summary.json` (case, mode `real-claude` or `dry-run`, iterations, `tool_call_count`, findings, token `usage`) |
 
-The committed reference run at [`examples/out/ref-01/`](../examples/out/ref-01/) is a deterministic run of the bundled IP-KVM case. `python3 analyze.py` is the evaluation runner built on top of this CLI (live mode only, default ceiling 25 iterations); see [Quick start](../docs/QUICKSTART.md) and [Operator guide](../docs/operator-guide.md).
+The committed reference run at [`examples/out/ref-01/`](../examples/out/ref-01/) is a deterministic run of the bundled IP-KVM case. For your own case use [`analyze.py`](../docs/investigations.md). It supports local preflight, live analysis with a separate reviewer, and explicit single-model runs.
 
 ## The loop, in pseudocode
 
@@ -114,21 +117,29 @@ The committed reference run shows this shape: three audit entries (`get_amcache`
 
 ### Live
 
+The command below invokes the lower-level model loop. Supply
+`ANTHROPIC_API_KEY` securely and confirm that the provider can receive
+the evidence excerpts. For review by a second model, use the
+[investigation CLI](../docs/investigations.md).
+
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
 export DFIR_EVIDENCE_ROOT=/mnt/case-evidence
 python3 -m dfir_agent --case CASE-ID --out ./out/CASE-ID --mode live
 ```
 
-Connects an actual Claude model (default `claude-haiku-4-5-20251001`) to `dfir-mcp` over JSON-RPC stdio MCP: the controller launches `python3 -m dfir_mcp.server_stdio` as a subprocess, performs the MCP handshake, converts the advertised tool schemas to Anthropic tool-use format, and runs the tool-use loop up to `--max-iterations`. The model picks the next call based on its judgment, but the surface is the same 73-tool set (48 native + 25 SIFT adapters), and the read-only guarantee holds because there is no `execute_shell` for it to call. Live mode needs the `live` extra (`anthropic`, `mcp<2`, `requests`); with `--dry-run` a scripted stand-in plays Claude so CI can exercise the same MCP plumbing with no credentials.
+Connects an actual Claude model (default `claude-haiku-4-5-20251001`) to `dfir-mcp` over JSON-RPC stdio MCP: the controller launches `python3 -m dfir_mcp.server_stdio` as a subprocess, performs the MCP handshake, converts the advertised tool schemas to Anthropic tool-use format, and runs the tool-use loop up to `--max-iterations`. The model picks the next call based on its judgment, but the surface is the same set of registered tools, and the read-only guarantee holds because there is no `execute_shell` for it to call. Live mode needs the `live` extra (`anthropic`, `mcp<2`, `requests`); with `--dry-run` a scripted stand-in plays Claude so CI can exercise the same MCP plumbing with no credentials.
 
 See [Live mode](../docs/live-mode.md) for the wire-level details, prompt-cache accounting and troubleshooting.
 
 ### Authentication
 
-Live-mode credentials are resolved by `dfir_agent.auth` (added in v1.2.0 as model-aware authentication):
+The investigation CLI requires `ANTHROPIC_API_KEY` when `--live` is set.
+Both controllers pass an explicit set of parser and adapter paths to MCP.
+The provider key stays with the controller.
 
-1. **Haiku (the default model):** local Claude Code credentials are used first when present on the analyst host (`~/.claude/.credentials.json`, an XDG path, the macOS location or the macOS Keychain; `CLAUDE_CREDENTIALS_FILE` overrides the search), refreshed when close to expiry; `ANTHROPIC_API_KEY` is the fallback.
+For the lower-level sample CLI, credentials are resolved by `dfir_agent.auth` (added in v1.2.0 as model-aware authentication):
+
+1. **Haiku (the default model):** local Claude Code credentials are used first when present on the analyst host (the local credentials file, an XDG path, the macOS location or the macOS Keychain; `CLAUDE_CREDENTIALS_FILE` overrides the search), refreshed when close to expiry; `ANTHROPIC_API_KEY` is the fallback.
 2. **Sonnet and Opus:** `ANTHROPIC_API_KEY` only — the subscription token does not serve those models, so there is no OAuth fallback.
 3. The resulting credential is handed to the Anthropic SDK. The chosen source is logged next to the model on every run.
 

@@ -282,7 +282,7 @@ demo runs a fixed phase sequence in code (`DeterministicAnalyst` in
 
 ## See also
 
-- [Case study: Pass-the-Hash with timestomp pre-existence](./case-pth-timestomp.md) — the conceptual walkthrough
+- [Investigating a timestamp conflict across two hosts](./case-pth-timestomp.md) compares competing explanations in an illustrated case.
 - [`dfir-playbook`](../dfir_playbook/README.md) — how playbooks work
 - [`dfir-corr`](../dfir_corr/README.md) — the correlation engine
 - [`dfir-audit`](../dfir_audit/README.md) — the audit-chain entry schema behind `verify` and `trace`

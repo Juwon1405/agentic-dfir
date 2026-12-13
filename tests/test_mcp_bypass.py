@@ -106,8 +106,8 @@ def test_surface_is_exact_positive_and_negative_set():
         # v0.4 Linux + macOS expansion
         "parse_auditd_log", "parse_systemd_journal", "parse_bash_history", "parse_launchd_plist",
         # v0.5.4 generic registry hive parsing (closes CFReDS gap G-001 / issue #52)
-        "parse_registry_hive",
-        # v0.5 SIFT Workstation tool adapters (Custom MCP Server pattern)
+        "parse_registry_hive", "parse_jsonl_events",
+        # v0.5 external adapters (Custom MCP Server pattern)
         # All 25 wrappers run subprocess into SIFT-bundled binaries with
         # read-only EVIDENCE_ROOT enforcement, timeout guards, and SHA-256
         # audit. Same architectural guarantees apply as native tools.
@@ -217,7 +217,38 @@ def test_handler_does_not_write_outside_root(tmp_path=None):
     assert not added, f"SECURITY: handlers created files: {added}"
 
 
+def test_jsonl_events_reject_escapes_and_nonfiles():
+    import dfir_mcp
+
+    original = dfir_mcp.EVIDENCE_ROOT
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "evidence"
+        root.mkdir()
+        outside = root.parent / "outside.jsonl"
+        outside.write_bytes(b"{}\n")
+        (root / "link.jsonl").symlink_to(outside)
+        (root / "directory.jsonl").mkdir()
+        (root / "unsupported.txt").write_bytes(b"{}\n")
+        try:
+            dfir_mcp.EVIDENCE_ROOT = root
+            for path in ("../outside.jsonl", str(outside), "link.jsonl", "bad\x00.jsonl"):
+                try:
+                    dfir_mcp.call_tool("parse_jsonl_events", {"log_path": path})
+                except dfir_mcp.PathTraversalAttempt:
+                    continue
+                raise AssertionError(f"Accepted unsafe event path: {path!r}")
+            for path in ("directory.jsonl", "unsupported.txt", "missing.jsonl"):
+                try:
+                    dfir_mcp.call_tool("parse_jsonl_events", {"log_path": path})
+                except ValueError:
+                    continue
+                raise AssertionError(f"Accepted invalid event source: {path!r}")
+        finally:
+            dfir_mcp.EVIDENCE_ROOT = original
+
+
 if __name__ == "__main__":
+    test_jsonl_events_reject_escapes_and_nonfiles()
     test_unregistered_destructive_function_raises_ToolNotFound()
     print("test_unregistered_destructive_function_raises_ToolNotFound OK")
     test_relative_path_traversal_is_blocked()

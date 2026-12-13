@@ -1,16 +1,14 @@
 """
 sift_adapters.amcacheparser — Eric Zimmerman AmcacheParser wrapper.
 
-AmcacheParser parses Amcache.hve, the Windows registry hive that records
-metadata about every executable run on the system. Probably the single most
-underrated execution-evidence artifact on Windows.
+AmcacheParser reads file metadata and available SHA-1 hashes from Amcache.hve.
 
 Tool: AmcacheParser (.NET 6 cross-platform)
 Source: https://github.com/EricZimmerman/AmcacheParser
-On SIFT: bundled in /opt/EricZimmermanTools/
+Example tool directory: /opt/EricZimmermanTools/
 
-What we expose:
-    sift_amcacheparser_parse  Full Amcache parse (with file SHA-1 hashes!)
+Registered tools:
+    sift_amcacheparser_parse  Parse Amcache records and available file hashes
 """
 from __future__ import annotations
 
@@ -37,11 +35,8 @@ def _amcache_bin() -> str:
 @tool(
     name="sift_amcacheparser_parse",
     description=(
-        "Parse Amcache.hve via Eric Zimmerman's AmcacheParser. Amcache "
-        "records metadata for every executable run on the host, including "
-        "the file's SHA-1 hash. This is one of the highest-value DFIR "
-        "artifacts: it survives file deletion and lets you pivot on hashes "
-        "to threat intel."
+        "Parse Amcache.hve with AmcacheParser. Inspect file metadata and "
+        "available SHA-1 hashes. Check other artifacts before inferring execution."
     ),
     schema={
         "type": "object",

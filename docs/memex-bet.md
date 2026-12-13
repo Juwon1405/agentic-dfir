@@ -58,7 +58,7 @@ We took Karpathy's framing and asked: *what if the durable, compounding artifact
 
 The senior analyst is the Memex. The playbook is the schema. The MCP surface is the boundary. The audit chain is the trail. The agent is the maintainer.
 
-The architecture-first principle goes one step further than Karpathy's pattern: in DFIR, *we cannot trust the maintainer*. An LLM acting as an editor in a research vault has limited blast radius. An LLM acting as a forensic analyst with shell access has unlimited blast radius. So we removed the shell. The typed MCP surface (48 native pure-Python functions + 25 SIFT Workstation adapters) is not a guideline — it is the entire universe the agent inhabits. Why that boundary has to be architectural rather than prompted is the subject of [`architecture-first-vs-prompt-first.md`](./architecture-first-vs-prompt-first.md).
+The architecture-first principle goes one step further than Karpathy's pattern: in DFIR, *we cannot trust the maintainer*. An LLM acting as an editor in a research vault has limited blast radius. An LLM acting as a forensic analyst with shell access has unlimited blast radius. So we removed the shell. The typed MCP surface (native Python functions and external adapters) is not a guideline — it is the entire universe the agent inhabits. Why that boundary has to be architectural rather than prompted is the subject of [`architecture-first-vs-prompt-first.md`](./architecture-first-vs-prompt-first.md).
 
 ## The bet, in one sentence
 

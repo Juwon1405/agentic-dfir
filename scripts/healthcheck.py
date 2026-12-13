@@ -9,12 +9,13 @@ fabricated findings:
   1. Python version (>= 3.10)
   2. Local package imports (dfir_audit / dfir_mcp / dfir_agent / dfir_corr)
   3. Third-party dependency versions (anthropic / mcp / duckdb / yaml ...)
-  4. MCP tool surface count (native + SIFT split, > 0)
-  5. Collector-adapter CLI (`python3 -m dfir_collector_adapter --help`)
+  4. MCP tool surface count (native and external counts, > 0)
+  5. Optional collector-adapter CLI (`python3 -m dfir_collector_adapter --help`)
   6. Tiered case-study layout (both tiers discoverable; case-01 evidence bundled)
-  7. analyze.py is live-only and fails fast without a key (no fake mode)
+  7. Offline evidence preflight and missing-key handling for live analysis
 
-Exit code 0 and the success banner only when every check passes.
+Missing external programs and disk-image tools are informational. Check their
+availability before relying on a particular adapter or image format.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 REPO = Path(__file__).resolve().parents[1]
 SRC_DIRS = [REPO / pkg / "src" for pkg in ("dfir_audit", "dfir_mcp", "dfir_agent", "dfir_corr")]
@@ -73,15 +75,13 @@ def _deps():
 
 # 4. MCP tool surface
 def _mcp_surface():
-    os.environ.setdefault("DFIR_EVIDENCE_ROOT", "/tmp/dfir-healthcheck-evidence")
-    Path(os.environ["DFIR_EVIDENCE_ROOT"]).mkdir(parents=True, exist_ok=True)
     import dfir_mcp
     reg = dfir_mcp._REGISTRY
     sift = [k for k in reg if k.startswith("sift_")]
     total, native = len(reg), len(reg) - len(sift)
     assert total > 0 and native > 0 and len(sift) > 0, \
         f"tool surface looks wrong: total={total} native={native} sift={len(sift)}"
-    return f"{total} tools ({native} native + {len(sift)} SIFT adapters)"
+    return f"{total} tools ({native} native + {len(sift)} external adapters)"
 
 
 # 5. adapter CLI
@@ -95,8 +95,12 @@ def _adapter_cli():
     try:
         import dfir_collector_adapter  # noqa: F401
         py_path = env.get("PYTHONPATH", "")
-    except Exception:  # noqa: BLE001
+    except ModuleNotFoundError as exc:
+        if exc.name != "dfir_collector_adapter":
+            raise
         src = next((c for c in candidates if (c / "dfir_collector_adapter").is_dir()), None)
+        if src is None and not env.get("DFIR_ADAPTER_DIR"):
+            return "optional adapter absent. Prepared evidence directories work without it."
         assert src is not None, (
             "collector adapter not importable and not found at DFIR_ADAPTER_DIR "
             "or ../agentic-dfir-collector-adapter/src "
@@ -105,7 +109,7 @@ def _adapter_cli():
         py_path = (str(src) + os.pathsep + env.get("PYTHONPATH", "")).rstrip(os.pathsep)
     env["PYTHONPATH"] = py_path
     r = subprocess.run([sys.executable, "-m", "dfir_collector_adapter", "--help"],
-                       capture_output=True, text=True, env=env)
+                       check=False, capture_output=True, text=True, env=env)
     assert r.returncode == 0, f"adapter --help exit {r.returncode}: {r.stderr[-200:]}"
     assert "--source" in r.stdout, "adapter CLI missing --source contract"
     return "python3 -m dfir_collector_adapter --help OK (--source zip|image)"
@@ -124,33 +128,40 @@ def _layout():
     return f"{len(cases)} cases across both tiers; case-01 evidence bundled"
 
 
-# 7. analyze is live-only and fails fast without a key
-def _fail_fast():
-    env = dict(os.environ)
-    env.pop("ANTHROPIC_API_KEY", None)
-    r = subprocess.run([sys.executable, "analyze.py", "--case", "self-evaluation/case-01"],
-                       cwd=REPO, capture_output=True, text=True, env=env)
-    assert r.returncode != 0, "analyze did not fail fast without ANTHROPIC_API_KEY"
-    assert "ANTHROPIC_API_KEY is not set" in r.stderr, "missing fail-fast message"
-    import analyze
-    opts = {a.option_strings[0] for a in analyze.build_parser()._actions
-            if a.option_strings}
-    forbidden = {"--mode", "--dry-run", "--deterministic", "--fake"}
-    leaked = forbidden & opts
-    assert not leaked, f"analyze exposes a non-live public flag: {leaked}"
-    return "live-only; fails fast without a key; no fake-findings mode"
+# 7. Verify the evidence entry point without reading operator evidence.
+def _investigation_cli():
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, "analyze.py", *args],
+            cwd=REPO, check=False, capture_output=True, text=True, env=env, timeout=20,
+        )
+
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        env.update(HOME=str(root), PYTHONDONTWRITEBYTECODE="1")
+        evidence = root / "input"
+        evidence.mkdir()
+        (evidence / "events.jsonl").write_text('{"event":"synthetic"}\n')
+        out = root / "result"
+        args = ("--evidence", str(evidence), "--out", str(out))
+        check = run(*args, "--preflight")
+        if check.returncode != 0 or out.exists():
+            raise RuntimeError("Preflight failed or wrote output.")
+        live = run(*args, "--live", "--single-model")
+        if live.returncode == 0 or "ANTHROPIC_API_KEY" not in live.stderr or out.exists():
+            raise RuntimeError("Live analysis must stop before work without a key.")
+    return "Offline preflight passed. Live analysis requires credentials."
 
 
-# 8. SIFT adapter tool availability (informational — native tools cover gaps)
+# 8. external adapter tool availability (informational — native tools cover gaps)
 def _sift_tools():
-    """Report how many SIFT adapter backing binaries are runnable. Never fails:
-    a missing tool just means that adapter raises SiftToolNotFoundError and the
-    native dfir_mcp equivalent is used instead. Run scripts/check_sift_tools.py
-    for the full per-tool table."""
+    """Check optional adapter executables without invoking them."""
     try:
-        from dfir_mcp.sift_adapters._common import _which, SiftToolNotFoundError
+        from dfir_mcp.sift_adapters._common import SiftToolNotFoundError, _which
     except Exception as e:  # noqa: BLE001
-        return f"could not import SIFT adapter resolver ({e})"
+        return f"could not import external adapter resolver ({e})"
     tools = [
         ("yara", "DFIR_YARA_BIN"),
         ("vol", "DFIR_VOLATILITY3_BIN"),
@@ -172,21 +183,14 @@ def _sift_tools():
             missing.append(binary)
     total = len(tools)
     if avail == total:
-        return f"{avail}/{total} SIFT tool binaries runnable (all sift_* adapters live)"
-    return (f"{avail}/{total} SIFT tool binaries runnable; missing: "
-            f"{', '.join(missing)} (native tools cover these; see "
+        return f"{avail}/{total} external tool paths resolved"
+    return (f"{avail}/{total} external tool paths resolved. Missing: "
+            f"{', '.join(missing)} (see "
             f"scripts/check_sift_tools.py)")
 
 
 def _disk_image_tools():
-    """Report whether the disk-image extraction tools are present. These are
-    REQUIRED for the external benchmark cases (raw whole-disk images / E01s):
-    mmls + tsk_recover (sleuthkit) read the partition table and recover files,
-    and ewfmount (ewf-tools/libewf) exposes an .E01 as a raw image first.
-    External cases carry equal weight to the self cases — they're the real-world,
-    full-disk half of the benchmark — so missing tools here is a real gap, not a
-    footnote. The installer stages them; if they're absent, external cannot run
-    until they're installed."""
+    """Check optional utilities used to prepare external sample images."""
     import shutil
     tools = {
         "mmls": "sleuthkit",
@@ -197,14 +201,13 @@ def _disk_image_tools():
     missing = [t for t in tools if not shutil.which(t)]
     if not missing:
         return (f"{len(present)}/{len(tools)} present "
-                f"(mmls, tsk_recover, ewfmount) — external cases ready")
+                f"(mmls, tsk_recover, ewfmount)")
     pkgs = sorted({tools[t] for t in missing})
-    # Surfaced as a warning, not a hard failure, so a self-only run still passes
-    # — but the message makes clear external is blocked until these are in.
+    # Existing evidence directories need no image extraction.
     return (f"⚠ {len(present)}/{len(tools)} present; MISSING {', '.join(missing)} "
-            f"— external (full-disk) cases REQUIRE these. Install: "
+            f"for disk-image preparation. Debian/Ubuntu packages: "
             f"sudo apt install {' '.join(pkgs).replace('ewf-tools / libewf','ewf-tools')} "
-            f"(or rerun scripts/install.sh)")
+            f"(check requirements for your image format)")
 
 
 def main() -> int:
@@ -215,8 +218,8 @@ def main() -> int:
     _check("MCP tool surface", _mcp_surface)
     _check("collector adapter CLI", _adapter_cli)
     _check("case-study layout", _layout)
-    _check("analyze fail-fast", _fail_fast)
-    _check("SIFT tool binaries", _sift_tools)
+    _check("investigation CLI", _investigation_cli)
+    _check("external tool binaries", _sift_tools)
     _check("disk-image tools (external cases)", _disk_image_tools)
 
     for line in _ok:
@@ -229,10 +232,9 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    print("\n[OK] Healthcheck completed. The system is ready.")
+    print("\n[OK] Core checks passed. Review the optional tools above before analysis.")
     print("Next steps:")
-    print("1. export ANTHROPIC_API_KEY='sk-...'")
-    print("2. python3 analyze.py --case self-evaluation/case-01")
+    print("python3 analyze.py --evidence /path/to/evidence --preflight")
     return 0
 
 

@@ -2,9 +2,8 @@
 dfir-audit — Append-only JSONL logger with SHA-256 hash chain.
 
 Every MCP call is recorded as one line. Each line contains the SHA-256
-of the previous line, forming a tamper-evident chain. The agent cannot
-rewrite history because the file is opened O_APPEND and the chain is
-verified at finalization.
+of the previous line, forming a tamper-evident chain. The writer appends entries and the verifier checks their chain.
+Preserve an independent digest to detect replacement of the whole log.
 
 This is the audit layer that makes every finding traceable.
 
@@ -25,6 +24,8 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Any
 
+
+__version__ = "3.0.0"
 
 GENESIS_PREV_HASH = "0" * 64  # SHA-256 of "nothing"
 

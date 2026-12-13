@@ -30,7 +30,7 @@ DERIVED = {"self_correction_event", "audit_chain", "correlation_finding"}
 
 
 def mcp_tools():
-    """Return the set of registered MCP tool names (single source of truth)."""
+    """Read tool names directly from the MCP registry."""
     src = str(REPO / "dfir_mcp" / "src")
     if src not in sys.path:
         sys.path.insert(0, src)

@@ -18,7 +18,7 @@ sequence:
     rationale: |
       Memory disappears. Network sockets disappear. Anything that
       evaporates on reboot is examined before anything that persists.
-      When a memory image is available, prefer the SIFT volatility3
+      When a memory image is available, prefer the Volatility 3
       adapters; when only disk + Sysmon CSV is available (the default
       CI fixture evidence path), get_process_tree gives the parent-child
       chain without a full memory dump.

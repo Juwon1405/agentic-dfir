@@ -1,18 +1,22 @@
-# SIFT Workstation adapter layer
+# External tool adapters
 
-This page is the reference for the **SIFT adapter layer** (`dfir_mcp/sift_adapters/`): the 25 typed, read-only MCP adapters that wrap the SIFT Workstation DFIR toolchain — Volatility 3, the Eric Zimmerman tools, YARA and Plaso — behind the same MCP boundary, with the same architectural guarantees, as the 48 native pure-Python functions. It covers what is exposed, how each adapter resolves its binary, the design contract every adapter must satisfy, and how to verify the layer. The native functions themselves are documented in the [MCP function catalog](./mcp-function-catalog.md); installing and running on a real SIFT box is covered in [Running on SIFT](./running-on-sift.md).
-
----
+Native parsers work directly on collected artifacts. For a memory image,
+a timeline database or a signature scan, you can also use Volatility 3,
+Plaso, YARA and Eric Zimmerman's tools. Each adapter accepts typed arguments
+through the same MCP server as the native parsers.
 
 ## Why the adapter layer exists
 
-The native `dfir_mcp` functions are pure Python: they parse artifacts directly and need nothing installed beyond the package, which keeps a fresh-clone run self-contained. They do not, however, reach the toolchain the SIFT Workstation already ships — Volatility 3, the Eric Zimmerman tools, YARA, Plaso — which is what working analysts use for memory images, raw `$MFT` and EVTX at scale, and super-timelines.
-
-The adapter layer closes that gap without changing the boundary. Each adapter is a typed MCP tool registered in the same table as the native functions, so Volatility or MFTECmd output reaches the agent through the same read-only, schema-validated, audit-chained surface: no shell, no raw stdout, no new destructive verb. If a SIFT binary is missing, the adapter raises `SiftToolNotFoundError` and the agent loop falls back to the native pure-Python implementation covering the same artifact. The live-mode system prompt (`dfir_agent.live`) states this rule to the model explicitly — for example, native `get_amcache` instead of `sift_amcacheparser_parse`.
+An adapter runs a specific program with a defined set of options. The agent
+can request an operation such as listing processes in a memory image.
+It cannot submit an arbitrary shell command through this interface.
 
 ### Why this matters
 
-Wrapping SIFT tools by giving the LLM a shell means the LLM can in principle run `rm -rf` if a prompt injection succeeds. Agentic-DFIR's adapter layer keeps the read-only invariant intact even while wrapping `vol`, `MFTECmd`, `log2timeline`, and friends. **Adding tools did not weaken the boundary.** Because the adapters are optional, Agentic-DFIR works on a fresh clone without SIFT *and* upgrades transparently when run on a real SIFT Workstation.
+Tool discovery lists adapters even when their executables are missing.
+Use `python3 scripts/check_sift_tools.py` to check your installation.
+If a program is unavailable, choose a native parser where one exists or
+record the coverage gap.
 
 ---
 
@@ -26,11 +30,11 @@ The layer was added in v0.5.0. Every adapter carries the `sift_` prefix, so `lis
 | **Eric Zimmerman tools** | [EricZimmerman](https://ericzimmerman.github.io/) — MFTECmd 2, EvtxECmd 2, PECmd 2, RECmd 2, AmcacheParser 1 | 9 |
 | **YARA** | [VirusTotal/yara](https://github.com/VirusTotal/yara) | 2 |
 | **Plaso** | [log2timeline/plaso](https://github.com/log2timeline/plaso) | 2 |
-| **Total SIFT adapters** | | **25** |
+| **Total external adapters** | | **25** |
 
 ### Volatility 3 (12 adapters)
 
-Wraps `vol` from Volatility Foundation's Volatility 3, v2.27 (the version on the current SIFT Workstation). All twelve adapters return Volatility's CSV-rendered output parsed into Python dicts; the model never sees the column-aligned text, which is hard to disambiguate when filenames contain spaces. Every adapter takes `image_path`; `sift_vol3_windows_dlllist` also takes an optional `pid`, and `sift_vol3_windows_runkey` an optional `key`.
+Wraps `vol` from Volatility Foundation's Volatility 3. All twelve adapters return Volatility's CSV-rendered output parsed into Python dicts; the model never sees the column-aligned text, which is hard to disambiguate when filenames contain spaces. Every adapter takes `image_path`; `sift_vol3_windows_dlllist` also takes an optional `pid`, and `sift_vol3_windows_runkey` an optional `key`.
 
 | Adapter | Plugin | Use case |
 |---|---|---|
@@ -49,7 +53,7 @@ Wraps `vol` from Volatility Foundation's Volatility 3, v2.27 (the version on the
 
 ### Eric Zimmerman tools (9 adapters)
 
-Wraps the .NET cross-platform builds of [Eric Zimmerman's tools](https://ericzimmerman.github.io/). The SIFT Workstation bundles them under `/opt/EricZimmermanTools/`; `scripts/install.sh` also stages the .NET 9 single-file builds into `bin/zimmerman/<Tool>/<Tool>` in the repository, where the adapters find them with no environment setup.
+Wraps the .NET cross-platform builds of [Eric Zimmerman's tools](https://ericzimmerman.github.io/). The optional installer at `scripts/install.sh` stages the .NET 9 single-file builds into `bin/zimmerman/<Tool>/<Tool>` in the repository, where the adapters find them with no environment setup.
 
 | Adapter | Tool | Use case |
 |---|---|---|
@@ -65,7 +69,7 @@ Wraps the .NET cross-platform builds of [Eric Zimmerman's tools](https://ericzim
 
 ### YARA (2 adapters)
 
-Wraps the [YARA](https://github.com/VirusTotal/yara) C binary (pre-installed on SIFT at `/usr/bin/yara`). Both take `rules_path` and run with `fast_mode` on by default; pair them with rule corpora such as The DFIR Report's Yara-Rules, Florian Roth's signature-base, or Mandiant's capa-rules.
+Wraps the [YARA](https://github.com/VirusTotal/yara) C binary. Both take `rules_path` and run with `fast_mode` on by default; pair them with rule corpora such as The DFIR Report's Yara-Rules, Florian Roth's signature-base, or Mandiant's capa-rules.
 
 | Adapter | Use case |
 |---|---|
@@ -107,17 +111,18 @@ Override env vars (one per tool):
 | YARA | `DFIR_YARA_BIN` |
 | Plaso | `DFIR_LOG2TIMELINE_BIN` + `DFIR_PSORT_BIN` |
 
-This gives you three deployment options:
+Choose the setup that fits the host.
 
-- **SIFT Workstation default** — tools at canonical SIFT paths; install Agentic-DFIR and the adapters work. `bash scripts/install.sh` also pip-installs Volatility 3 and Plaso, installs YARA through the package manager, and stages the EZ Tools into `bin/zimmerman/`, skipping whatever is already working.
-- **Custom install location** — set the env var per tool.
-- **No SIFT** — adapters raise `SiftToolNotFoundError`; the agent loop falls back to native pure-Python implementations.
+- **Installed tools.** Verify binary discovery before starting a case.
+- **Custom locations.** Set the environment variable for each binary.
+- **Native parsers only.** A call that needs an unavailable binary raises
+  `SiftToolNotFoundError`. A native parser may cover part of the same data.
 
 ---
 
-## Architectural contract every adapter must satisfy
+## Requirements for new adapters
 
-This is the contract that makes the SIFT adapter layer non-trivial. Anyone adding a new adapter to `sift_adapters/` must satisfy all six:
+Apply the following checks to each adapter in `sift_adapters/`.
 
 ### 1. Read-only EVIDENCE_ROOT enforcement
 
@@ -163,13 +168,12 @@ Each adapter is registered via `@tool(name, description, schema)`. The schema is
 ```bash
 export PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src
 
-# Tool count — the full typed MCP surface (48 native + 25 SIFT adapters)
+# Tool count — the full typed MCP surface (native functions and external adapters)
 python3 -c "from dfir_mcp import list_tools; print(len(list_tools()))"
-# → 73
 
-# SIFT-adapter suite: registration, no collision with native names, schema
+# Adapter tests: registration, no collision with native names, schema
 # validity, path-traversal and null-byte blocking, Plaso derived-root
-# placement, clean missing-binary error, and the 25 / 73 counts
+# placement, clean missing-binary error, and the registered tool counts
 python3 -m pytest tests/test_sift_adapters.py -q
 
 # Full surface: exact positive set, forbidden names absent, unregistered call
@@ -177,7 +181,7 @@ python3 -m pytest tests/test_sift_adapters.py -q
 python3 -m pytest tests/test_mcp_surface.py tests/test_mcp_bypass.py -q
 ```
 
-`scripts/healthcheck.py` reports the tool-surface count with its native / SIFT split (among other readiness checks) without needing an API key.
+`scripts/healthcheck.py` reports the tool-surface count with its native and external tool counts (among other readiness checks) without needing an API key.
 
 ---
 
@@ -195,6 +199,6 @@ python3 -m pytest tests/test_mcp_surface.py tests/test_mcp_bypass.py -q
 - [Architecture](./architecture.md) — the read-only MCP boundary in detail
 - [MCP function catalog](./mcp-function-catalog.md) — every native function with artifact, MITRE mapping and references
 - [Platform support](./platform-support.md) — analysis-target matrix and functions by platform
-- [Running on SIFT](./running-on-sift.md) — installing and running on the SIFT Workstation
+- [Linux setup](./running-on-sift.md) covers installation and binary discovery.
 - [FAQ — How is this different from "just give the LLM bash"?](./faq.md#how-is-this-different-from-just-give-the-llm-bash) — the rationale for wrapping tools behind typed adapters
 - [dfir-mcp package README](../dfir_mcp/README.md)

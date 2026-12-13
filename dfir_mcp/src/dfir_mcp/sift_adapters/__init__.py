@@ -1,16 +1,9 @@
 """
-sift_adapters — SIFT Workstation tool adapters for agentic-dfir.
+sift_adapters — External forensic tools for Agentic-DFIR.
 
-This subpackage adds typed, read-only MCP wrappers around the canonical
-DFIR tools shipped on the SANS SIFT Workstation. Importing this package
-registers all adapters with the parent dfir_mcp tool registry via the
-@tool decorator, so they appear in list_tools() alongside the 48 native
-agentic-dfir functions.
-
-The adapters give the agent typed access to the SIFT Workstation's actual
-tooling, while the architectural guardrails (dfir_audit hash chain,
-dfir_corr contradiction handler, read-only EVIDENCE_ROOT sandbox) remain
-in place.
+Importing this package registers its typed adapters with dfir_mcp.
+The sift_ prefix is part of the public API. Each adapter requires its
+own executable at call time. Install only the programs you need.
 
 Adapter list:
   - volatility3       12 plugins (Win/Linux/macOS pslist/pstree/psscan/etc.)
@@ -22,13 +15,9 @@ Adapter list:
   - yara              YARA single-file + recursive directory scan
   - plaso             log2timeline + psort super-timeline
 
-All wrappers:
-  - inherit dfir_mcp's EVIDENCE_ROOT sandbox + path-traversal guard
-  - require explicit binary resolution (env var override or PATH)
-  - subprocess timeouts to prevent agent loop freeze
-  - SHA-256 hashes of every input + output for audit chain compatibility
-  - parse stdout/CSV into structured rows (no raw shell to LLM)
-  - graceful SiftToolNotFoundError when a tool isn't installed
+The adapters share the evidence path checks and subprocess helpers.
+Keep the evidence mounted read-only and store derived results separately.
+A missing executable raises SiftToolNotFoundError.
 """
 from __future__ import annotations
 

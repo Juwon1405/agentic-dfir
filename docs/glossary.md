@@ -1,6 +1,9 @@
 # Glossary
 
-DFIR, agent, and MCP terms used across the project, with the meaning they carry in Agentic-DFIR specifically. Sorted alphabetically. Where a term names a file, test, or command, the entry gives the exact name so it can be looked up in the tree.
+Use these definitions when reading an investigation report or checking a
+tool call. Each entry names the relevant file or command where applicable.
+
+## Terms
 
 ### Agentic-DFIR
 
@@ -38,7 +41,7 @@ When two artifacts disagree about a fact — e.g. auth log says the event happen
 
 ### Derived root
 
-`DFIR_DERIVED_ROOT` env var. The directory where SIFT adapters that must produce output (the Plaso `log2timeline` / `psort` wrappers) write their storage files. Separate from the evidence root, so generated timelines never touch evidence.
+`DFIR_DERIVED_ROOT` env var. The directory where external adapters that must produce output (the Plaso `log2timeline` / `psort` wrappers) write their storage files. Separate from the evidence root, so generated timelines never touch evidence.
 
 ### Deterministic mode
 
@@ -98,7 +101,7 @@ The framework that maps attacker techniques to a tactic taxonomy (enterprise tac
 
 ### Playbook
 
-A YAML file that encodes "what should the agent call next given the current state". Operator-tunable, lives in [dfir-playbook](../dfir_playbook/README.md). Three versions ship: v1 (quick demo), v2 (methodology baseline), v3 (default, industrialization release).
+A YAML file that encodes "what should the agent call next given the current state". Operator-tunable, lives in [dfir-playbook](../dfir_playbook/README.md). Use `investigation.yaml` for live investigations. The senior-analyst series for sample evaluation has three versions: v1 (quick demo), v2 (methodology baseline), v3 (default, industrialization release).
 
 ### Progress log
 
@@ -116,9 +119,9 @@ An attempt to replay a previously recorded audit entry as if it were a fresh one
 
 The reasoning pattern Agentic-DFIR implements: form hypothesis → call typed tools → check for contradictions → revise on contradiction → emit findings with citations. Encoded in the [dfir-playbook](../dfir_playbook/README.md) YAML, executed by [dfir-agent](../dfir_agent/README.md).
 
-### SIFT adapter
+### External adapter
 
-A typed, read-only MCP wrapper around a tool shipped on the SANS SIFT Workstation, implemented as a subprocess call with binary resolution, timeouts, SHA-256 hashing of inputs and outputs, and structured parsing of stdout. 25 adapters: 12 Volatility 3 plugins, 9 Eric Zimmerman tool wrappers (MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser), 2 YARA, 2 Plaso. See [SIFT adapter layer](./sift-adapter-layer.md).
+A typed, read-only MCP wrapper around an external forensic program, implemented as a subprocess call with binary resolution, timeouts, SHA-256 hashing of inputs and outputs, and structured parsing of stdout. 25 adapters: 12 Volatility 3 plugins, 9 Eric Zimmerman tool wrappers (MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser), 2 YARA, 2 Plaso. See [External adapter layer](./sift-adapter-layer.md).
 
 ### Sigma
 
@@ -126,7 +129,7 @@ Open YAML-based signature format for security event log detection. Vendor-agnost
 
 ### Surface
 
-The set of function names callable on the MCP wire. **48 native MCP tools + 25 SIFT adapters = 73** typed read-only tools. Asserted as the test `test_mcp_surface.py::test_registered_tools_are_exact_set` and again in the bypass test.
+The set of function names callable on the MCP wire. This includes the native Python functions and external adapters. Asserted as the test `test_mcp_surface.py::test_registered_tools_are_exact_set` and again in the bypass test.
 
 ### `_safe_resolve`
 

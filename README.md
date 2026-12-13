@@ -13,77 +13,98 @@
 
 # Agentic-DFIR
 
-Agentic-DFIR helps digital forensics and incident response teams investigate
-collected evidence. It follows a playbook to build a timeline, test competing
-explanations and trace findings back to the records that support them.
+**Version 3.0.0** | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
 
-## What it is
+Agentic-DFIR helps digital forensics and incident response teams examine
+collected evidence with read-only tools.
 
-The agent reads artifacts through a set of read-only MCP tools. Native Python
-parsers handle common formats. Optional adapters connect to specialist tools
-such as Volatility 3, Plaso and YARA.
-
-A SHA-256 audit chain links each recorded call to a digest of its output.
-Analysts can use the log to check how the agent reached a conclusion.
-See the [project overview](./docs/overview.md) for the investigation workflow.
-
-## Architectural guarantees
-
-- **Read-only tools.** The MCP server exposes 48 native functions and 25
-  optional adapters. The [boundary tests](./tests/test_mcp_bypass.py)
-  check which operations are available.
-
-- **Traceable findings.** Follow an audit ID back to a recorded call and
-  its output digest in the [reference run](./examples/out/ref-01/audit.jsonl).
-
-- **Investigation playbook.** The [analyst playbook](./dfir_playbook/senior-analyst-v3.yaml)
-  guides the agent through ten phases of an investigation.
-
-- **Conflicting evidence.** The [timestamp case](./docs/case-pth-timestomp.md)
-  shows why a proposed sequence of events can need revision.
+Start with a local check. For a live investigation, one model follows a
+playbook and proposes findings. A second model checks those claims against
+the evidence in a fresh tool session. An analyst decides what the evidence
+establishes.
 
 ## Quick start
 
-The full copy-paste, three-path guide is **[`docs/QUICKSTART.md`](docs/QUICKSTART.md)**.
-The short version:
+Use Python 3.10 or newer on a Linux analysis workstation. Run these commands
+from the project directory. The [installation guide](./docs/QUICKSTART.md)
+also covers the optional external tools.
 
 ```bash
-# 1. Install — Agentic-DFIR + the collector adapter (auto-detects your OS).
-#    Also stages Velociraptor, yara, Volatility 3, Plaso and the Eric Zimmerman Tools; the only option is --help.
-git clone https://github.com/Juwon1405/agentic-dfir.git
-cd agentic-dfir
-bash scripts/install.sh
-
-# 2. Test it now — no API key, deterministic, ~5 s.
-bash examples/demo-run.sh
-
-# 3. Real analysis — add a key, then run a case.
-export ANTHROPIC_API_KEY='sk-...'
-python3 analyze.py --case self-evaluation/case-01
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 -m pip install -e ./dfir_audit -e ./dfir_mcp -e ./dfir_corr -e ./dfir_agent
+python3 analyze.py --version
+python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Downloading the external datasets, or analyzing your own disk image / host
-collection (collect → adapt → analyze), are in
-[`docs/QUICKSTART.md`](docs/QUICKSTART.md).
+Check that the version command prints `Agentic-DFIR 3.0.0`. Replace
+`/path/to/evidence` with a prepared, read-only evidence directory.
+
+Preflight runs locally without an API key. Running `python3 analyze.py` on its
+own prints help. You can also [try a synthetic case](./docs/QUICKSTART.md#offline-demo).
+
+**Before using live mode**, confirm that you may share filenames, the case
+context, tool results and findings with Anthropic. Keep outputs outside the
+evidence directory and protect them as case material.
+
+Set `ANTHROPIC_API_KEY`
+securely and choose two distinct Anthropic model IDs for the shell variables
+`PRIMARY_MODEL` and `REVIEW_MODEL`.
+
+```bash
+python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 \
+    --live --model "$PRIMARY_MODEL" --review-model "$REVIEW_MODEL" \
+    --out /path/to/private-results
+```
+
+Open `summary.json` first to check whether the run completed. In
+`report.json`, read the unresolved claims alongside the corroborated
+findings. See the [investigation guide](./docs/investigations.md).
+
+The reviewer sees the proposed claims, so agreement can still
+reflect a shared error. Check the underlying records and document any gaps.
+
+Use `--single-model` in place of `--review-model "$REVIEW_MODEL"` only when
+you want unreviewed candidates.
+
+## How the investigation works
+
+- **Agent and playbook.** The [agent](./dfir_agent/README.md) chooses which
+  artifacts to examine and looks for conflicting evidence. See the
+  [playbooks](./dfir_playbook/README.md) and the
+  [example of a timestamp conflict](./docs/case-pth-timestomp.md).
+
+- **Read-only tools.** The [MCP server](./dfir_mcp/README.md) exposes a
+  defined set of forensic functions. It has no general shell or file writer.
+  The [boundary tests](./tests/test_mcp_bypass.py) check that restriction.
+
+- **Evidence review.** Follow the cited tool calls back to the artifacts.
+  For a worked example, the [bundled reference case](./docs/case-ip-kvm.md)
+  shows how to connect a finding to a call and an output digest.
 
 ## Architecture
 
-![Agentic-DFIR Architecture](./docs/dfir-architecture.png)
+![Agentic-DFIR analysis and review architecture](./docs/dfir-architecture.png)
 
-The MCP server restricts tool access. The agent follows a playbook,
-compares events and records calls in a hash chain. Mount the evidence
-read-only before analysis. See [Architecture](./docs/architecture.md)
-for the data flow and [Threat model](./docs/threat-model.md) for limits.
+[View full-size diagram](./docs/dfir-architecture.png) | [Edit in draw.io](./docs/dfir-architecture.drawio)
+
+The [architecture guide](./docs/architecture.md) describes the agent, the
+tool server, the correlation engine, the playbook and the audit log. The
+[threat model](./docs/threat-model.md) explains their limits. Prepare the
+read-only mount before starting an investigation.
 
 ## Documentation
 
-All long-form documentation lives under [`docs/`](./docs/README.md); each package has its own README.
+The [documentation index](./docs/README.md) links to the guides and package references.
 
 | Group | Page | What it covers |
 |---|---|---|
 | Start here | [Documentation index](./docs/README.md) | Every page in `docs/`, grouped, with a one-line description each. |
-| | [Quick start](./docs/QUICKSTART.md) | Three ways to run: the deterministic demo, the bundled benchmarks, your own evidence. |
-| | [Overview](./docs/overview.md) | What Agentic-DFIR is and is not, why it exists, the target case class, the guarantees, how it is developed. |
+| | [Quick start](./docs/QUICKSTART.md) | Check a prepared directory, run a live investigation, or try the offline demo. |
+| | [Migrate to 3.0.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
+| | [Investigations](./docs/investigations.md) | Review proposed findings, check citations and interpret the results. |
+| | [Overview](./docs/overview.md) | How the agent examines evidence and checks competing explanations. |
 | | [Operator guide](./docs/operator-guide.md) | Install, requirements, evidence-mounting discipline, both run modes, reading and verifying the output, running the tests. |
 | | [Linux workstation setup](./docs/running-on-sift.md) | Optional tools and environment checks. |
 | | [Troubleshooting](./docs/troubleshooting.md) | Known issues and resolutions, grouped by install, runtime and evidence handling. |
@@ -95,23 +116,24 @@ All long-form documentation lives under [`docs/`](./docs/README.md); each packag
 | | [Threat model](./docs/threat-model.md) | What the read-only boundary makes impossible, what it does not address, what the audit chain proves. |
 | | [Comparison with adjacent tools](./docs/comparison.md) | Where Agentic-DFIR sits relative to Velociraptor, KAPE, Plaso, Timesketch, SIEM/EDR and AI agent frameworks. |
 | Architecture and tool surface | [Architecture](./docs/architecture.md) | The five packages, the repository layout, DuckDB and the audit chain, the three evidence-protection layers. |
-| | [MCP function catalog](./docs/mcp-function-catalog.md) | Every one of the 48 native functions: artifact, purpose, MITRE mapping, reference. |
-| | [External tool adapters](./docs/sift-adapter-layer.md) | The 25 adapters over Volatility 3, Eric Zimmerman tools, YARA and Plaso, and the checks each adapter must pass. |
+| | [MCP tool reference](./docs/mcp-reference.md) | Arguments, types, defaults and bounds for every registered tool. |
+| | [MCP function catalog](./docs/mcp-function-catalog.md) | Native functions, artifacts, MITRE mappings and references. |
+| | [External tool adapters](./docs/sift-adapter-layer.md) | How the optional adapters invoke Volatility 3, Eric Zimmerman tools, YARA and Plaso. |
 | | [Platform support](./docs/platform-support.md) | Host and target platforms, functions by platform, adapters by tool family, MITRE tactic coverage. |
 | | [Live mode](./docs/live-mode.md) | Claude driving `dfir-mcp` over stdio: authentication, the loop, outputs, token accounting, wire-level tests. |
 | | [`dfir_mcp`](./dfir_mcp/README.md) | The read-only MCP server: surface registration, guards, running it, the tests that hold the boundary. |
 | | [`dfir_agent`](./dfir_agent/README.md) | The wrapper loop: CLI, iteration controller, deterministic and live modes, credentials, playbook wiring. |
 | | [`dfir_audit`](./dfir_audit/README.md) | The SHA-256-chained audit log: entry format, integrity properties, `verify` / `lookup` / `trace` / `summary`. |
 | | [`dfir_corr`](./dfir_corr/README.md) | The DuckDB correlation engine: timeline joins, `UNRESOLVED` contradictions, the rule pack. |
-| | [`dfir_playbook`](./dfir_playbook/README.md) | The senior-analyst playbooks: the three bundled YAMLs, the v3 schema, forking for a new case class. |
+| | [`dfir_playbook`](./dfir_playbook/README.md) | Investigation roles, sample playbooks and the v3 schema. |
 | | [`dfir_sigma`](./dfir_sigma/README.md) | The versioned Sigma detection pack matched by `match_sigma_rules`. |
 | Evaluation and case studies | [Dataset](./docs/dataset.md) | The bundled self-evaluation tier and the on-demand external tier, with licenses. |
 | | [Case study: IP-KVM remote-hands insider](./docs/case-ip-kvm.md) | The bundled executable case: finding → artifact → command → hash, on the committed reference run. |
-| | [Case study: Pass-the-Hash with timestomp](./docs/case-pth-timestomp.md) | The conceptual walkthrough of a run, stage by stage, through a contradiction and a revision. |
+| | [Investigating a timestamp conflict](./docs/case-pth-timestomp.md) | A hypothetical two-host case with competing explanations for a time discrepancy. |
 | | [Writing case studies](./docs/writing-case-studies.md) | Adding a bundled case: layout, `truth.json`, validation, scoring, what a PR needs. |
 | | [Evidence and case studies](./examples/README.md) | The `examples/` tree: canonical evidence, case tiers, reference output. |
 | | [Evaluation suite](./scripts/eval/README.md) | `scripts/eval/`: self and external measurement, dataset download, scoring, ground-truth validation. |
-| Project | [Roadmap](./docs/roadmap.md) | Phase 1 shipped and open items, Phases 2–4 directions, companion projects, what is not on the roadmap. |
+| Project | [Roadmap](./docs/roadmap.md) | Version history, current work and proposals for later phases. |
 | | [The self-learning loop](./docs/self-learning-loop.md) | Phase 2 design: improving analysis quality from execution traces without loosening read-only. |
 | | [External skill references](./docs/external-skill-references.md) | Anthropic-Cybersecurity-Skills candidates tracked for future absorption. |
 | | [Tests](./tests/README.md) | The `pytest` suite: what each file covers, how CI runs it. |
@@ -120,25 +142,24 @@ All long-form documentation lives under [`docs/`](./docs/README.md); each packag
 
 ## Companion projects
 
-- **[agentic-dfir-collector-adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter)** (MIT) — converts Velociraptor offline-collector ZIPs into the `evidence_root` layout this engine reads and seeds the chain-of-custody (`manifest.json` + SHA-256 index).
-- **[yushin-mac-artifact-collector](https://github.com/Juwon1405/yushin-mac-artifact-collector)** (MIT, archived) — single-file bash collector for macOS hosts that cannot run Velociraptor; its supply-chain IOC patterns were ported into `dfir_mcp._v05_supply_chain`.
+Agentic-DFIR analyzes prepared artifacts. Collection and archive conversion
+are separate tasks.
 
-The collection layer is intentionally not part of this repository; the full table and the Phase 1 rollout status are in [`docs/roadmap.md`](./docs/roadmap.md#companion-projects).
+- [Collector adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter) prepares supported archives and images for analysis.
+- [macOS artifact collector](https://github.com/Juwon1405/yushin-mac-artifact-collector) is an archived collection project.
+
+See the [project roadmap](./docs/roadmap.md#companion-projects) for details.
 
 ## Contributing and security
 
-- Contribution policy, what is and is not accepted, and the PR checklist: [`CONTRIBUTING.md`](./CONTRIBUTING.md).
-- Reporting a guardrail bypass (read-only surface, audit chain) or any other vulnerability: [`SECURITY.md`](./SECURITY.md).
+Read the [contribution guide](./CONTRIBUTING.md) before opening a pull request.
+Follow the [security policy](./SECURITY.md) to report a vulnerability privately.
 
 ## Acknowledgments
-
-[Juwon Bang](https://github.com/Juwon1405) designed and maintains Agentic-DFIR.
 
 **Community contributions accepted:**
 
 - [@Monibee-Fudgekins](https://github.com/Monibee-Fudgekins) — [PR #42](https://github.com/Juwon1405/agentic-dfir/pull/42), 1-line CI matrix expansion (added Python 3.13). Resolved good-first-issue [#7](https://github.com/Juwon1405/agentic-dfir/issues/7). Thank you for the clean PR and the link back to the issue.
-
-For the contribution policy, see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## License
 
@@ -148,12 +169,8 @@ MIT — see [LICENSE](./LICENSE).
 
 **Bang Juwon** (yushin)
 
-DFIR practitioner & detection engineer based in Tokyo. Goes by **yushin** in shells, terminals, and most places that aren't legal documents.
+DFIR practitioner and detection engineer based in Tokyo
 
-- 🐙 GitHub &nbsp; &mdash; &nbsp; [github.com/Juwon1405](https://github.com/Juwon1405)
-- ✉️ Email &nbsp; &mdash; &nbsp; juwon1405.jp@gmail.com
+[GitHub](https://github.com/Juwon1405) | [Email](mailto:juwon1405.jp@gmail.com)
 
-This project is a **personal, independent project**. Built outside any
-employer relationship. All work, opinions, and code in this repository
-are my own and do not represent the views of any organization I am
-affiliated with.
+This is a personal project. The views expressed here are the author's own.

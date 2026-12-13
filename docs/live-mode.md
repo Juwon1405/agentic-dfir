@@ -1,19 +1,22 @@
 # Live mode — Claude API + dfir-mcp over stdio
 
-`dfir-agent` ships in two modes: **deterministic** (a scripted analyst policy,
-no API key needed) and **live** (Claude drives the investigation, connected to
-`dfir-mcp` over JSON-RPC stdio). This page documents live mode end-to-end: why
-both modes exist, what the live loop does, how to authenticate and run it,
-what it writes, what Claude can and cannot do inside it, and the wire-level
-tests that prove the boundary holds. `live` mode is what you use when a real
-case comes in.
+For your own evidence, start with the [investigation guide](./investigations.md).
+The local check uses no model. A live investigation sends case data to
+Anthropic, including filenames, context, tool results and findings. Confirm
+that this transfer is permitted before selecting `--live`. With
+`--review-model`, a second model sees the proposed claims and can use a
+separate session to check them.
+
+This page covers the underlying tool loop, the lower-level `dfir_agent` CLI
+and the sample evaluation path. Those interfaces have different output files
+and options from `analyze.py --evidence`.
 
 ## Why both modes exist
 
 | | Deterministic | Live |
 |---|---|---|
 | LLM | None — scripted policy | Claude (default `claude-haiku-4-5-20251001`) |
-| API key required | No | `ANTHROPIC_API_KEY` (or the OAuth token for Haiku — see below) |
+| API key required | No | `ANTHROPIC_API_KEY` for investigations |
 | Use case | CI, reproducibility, air-gapped runs, the accuracy rig check | Real DFIR work, judgment-heavy cases, the model benchmarks |
 | Network egress | None | Outbound HTTPS to `api.anthropic.com` |
 | Read-only MCP boundary | Same | Same |
@@ -28,7 +31,7 @@ difference is who picks the next call: the YAML playbook policy, or Claude.
 │   dfir_agent           │  MCP over stdio  │ dfir_mcp.server_stdio    │
 │   (Anthropic API       │ ◄───────────────►│ (subprocess; typed       │
 │    tool-use loop)      │  JSON-RPC        │  forensic functions —    │
-│                        │                  │  native + SIFT adapters) │
+│                        │                  │  native + adapter tools) │
 └──────────┬─────────────┘                  └────────────┬─────────────┘
            │                                             │
            │ HTTPS                                       │ file read
@@ -40,14 +43,13 @@ The agent:
 
 1. Spawns `python -m dfir_mcp.server_stdio` as a subprocess with stdio piped.
 2. Performs the JSON-RPC `initialize` handshake.
-3. Calls `tools/list` — Claude sees exactly **73** typed forensic functions
-   (48 native + 25 SIFT Workstation adapters), nothing more. The full list is
+3. Calls `tools/list` to discover the registered functions. The full list is
    in the [MCP function catalog](./mcp-function-catalog.md) and the
-   [SIFT adapter layer](./sift-adapter-layer.md).
+   [External adapter layer](./sift-adapter-layer.md).
 4. Hands that tool list (converted to Anthropic's tool-use schema) to Claude
    and loops:
    - Sends the conversation so far as a `messages.create` request with
-     `tools=[...the 73...]`.
+     the tool schemas from that session.
    - Claude returns one or more `tool_use` blocks, each selecting a tool and
      its arguments.
    - The agent forwards each call to `dfir-mcp` over stdio and appends a
@@ -65,21 +67,13 @@ it not to, but because the MCP server does not expose anything else.
 
 ## Setup
 
-```bash
-git clone https://github.com/Juwon1405/agentic-dfir.git
-cd agentic-dfir
-bash scripts/install.sh
+Install the [analysis packages](./QUICKSTART.md#install-the-analysis-packages).
+Check for `Agentic-DFIR 3.0.0` with `python3 analyze.py --version`. Use
+`python3 analyze.py --evidence DIR --preflight` for the local check. The
+[investigation guide](./investigations.md) covers review and results.
 
-# Authenticate with an Anthropic API key:
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
-
-The user-facing runner is `python3 analyze.py --case <tier>/case-NN`. It is
-live-only, authenticates via `ANTHROPIC_API_KEY`, and fails fast before doing
-any work if the key is not set. `analyze.py --list` shows the discovered cases
-and needs no key. Install details are in the
-[operator guide](./operator-guide.md); the short path is in the
-[quick start](./QUICKSTART.md).
+Supply `ANTHROPIC_API_KEY` securely before live investigation or sample
+evaluation. Keep credentials out of command history and case material.
 
 ### Authentication
 
@@ -88,13 +82,12 @@ The documented live-mode credential path is an Anthropic API key. If you run
 the evidence root and the package paths:
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
 export DFIR_EVIDENCE_ROOT=/path/to/evidence
 export PYTHONPATH="$PWD/dfir_audit/src:$PWD/dfir_mcp/src:$PWD/dfir_agent/src:$PWD/dfir_corr/src"
 
 python3 -m dfir_agent --mode live \
     --case my-case \
-    --out /tmp/my-case-out \
+    --out ./out/my-case-out \
     --prompt "Investigate evidence root for IP-KVM insider pattern. Report findings with audit IDs." \
     --model claude-haiku-4-5-20251001 \
     --max-iterations 10
@@ -107,29 +100,11 @@ fidelity).
 
 ### Model-aware authentication
 
-Added in v1.2.0. `dfir-agent` resolves credentials **by model**
-(`dfir_agent.auth`), so you never have to think about which token a given
-model needs:
-
-- **Haiku** (`claude-haiku-4-5-…`, the default) prefers the local **OAuth
-  subscription token** left by a Claude Code login, and falls back to the
-  metered API key — for always-on, low-cost iteration.
-- **Sonnet / Opus** (`--model claude-sonnet-4-6`, `claude-opus-…`) use the
-  **metered API key only** — the subscription does not serve those models, so
-  a missing key surfaces as "key required" rather than a silently broken
-  OAuth path — for high-fidelity analysis and benchmarks.
-
-The chosen credential source prints next to the model on every run, and the
-`dfir-auth` command reports both at a glance:
-
-```bash
-dfir-auth          # shows which token resolves for each model tier
-```
-
-`dfir-auth` is a shell alias that `scripts/install.sh` writes; it runs
-`python3 dfir_agent/src/dfir_agent/auth.py`, which you can also call directly.
-This keeps the always-on agent loop on a flat subscription while reserving
-metered API spend for the runs that need top-tier reasoning.
+The investigation CLI reads `ANTHROPIC_API_KEY` for both roles.
+The lower-level `python3 -m dfir_agent --mode live` command and legacy
+sample workflow have their own credential selection logic in
+[`auth.py`](../dfir_agent/src/dfir_agent/auth.py). A successful check of that
+configuration alone cannot confirm readiness for a two-model investigation.
 
 ### Registering dfir-mcp with Claude Code
 
@@ -201,14 +176,12 @@ verify that prompt caching is actually firing: from the second iteration
 onward `cache_read_tokens` should dominate `input_tokens`, and the agent prints
 the cache-hit ratio on stderr when the run finishes.
 
-When you run through `analyze.py`, each run lands in
+For sample evaluation with `analyze.py --case`, each run lands in
 `out/<tier>/<case>/<timestamp>/` and the native live outputs are mapped onto
 the canonical evaluation filenames: `findings.json` (the findings array),
-`report.json` (the full live summary), and `summary.json` (case, model, host,
-Python version, evidence root, findings count, iterations, usage).
-`analyze.py` also applies a non-determinism guard at that single entry point:
-a run that ends with zero findings is re-run once, and whatever the retry
-yields is final.
+`report.json` (the full live summary), and `summary.json` (case, model, agent
+version, findings count, iterations and usage).
+The sample evaluator retries a run once if it reports zero findings.
 
 The SHA-256 audit chain (`audit.jsonl`), the hypothesis log
 (`progress.jsonl`) and `report.json` of deterministic mode are produced by the
@@ -220,8 +193,7 @@ chain format and `python3 -m dfir_audit trace`.
 
 **Can:**
 
-- Choose any of the typed MCP functions on the surface (73 total — 48 native
-  + 25 SIFT adapters)
+- Choose from the advertised MCP functions
 - Pass any schema-valid arguments — `call_tool()` validates arguments against
   the advertised JSON Schema before dispatch
 - Reason about the output and pick the next call
@@ -290,9 +262,8 @@ What it asserts:
    wire, and `live_transcript.txt`, `live_tool_calls.jsonl` and
    `live_summary.json` are written with the expected structure.
 2. The dry-run mock does not emit a finding the tools did not corroborate.
-3. `tools/list` advertises exactly the registered surface — 73 functions, 48
-   native + 25 SIFT adapters; any drift between the wire and the in-process
-   registry fails the test.
+3. The test compares `tools/list` against the in-process registry and fails
+   if the names differ.
 4. A real tool call (`analyze_usb_history`) returns real data over stdio — the
    ATEN IP-KVM signature (VID `0557`) survives the JSON-RPC round trip.
 5. Calling a non-registered function returns `ToolNotFound` over the wire.
@@ -306,13 +277,11 @@ reads and cache writes) are recorded in `live_summary.json` so operators can
 review usage after the run. Check current Anthropic pricing and account
 limits before running live investigations.
 
-For reproducibility the agent pins `temperature=0` on every model call that
-accepts it. Models that have deprecated the parameter (Claude Opus 4.8 returns
-HTTP 400 "temperature is deprecated for this model") are detected on the first
-rejection and the parameter is dropped for the rest of the run — there is
-nothing to configure. Where a model does accept `temperature`, pinning it to 0
-reduces run-to-run variance on identical evidence — it reduces it, it does not
-eliminate it.
+The controller requests `temperature=0` when the client and model accept
+that parameter. If the SDK rejects the keyword or the API reports that
+the model does not support it, the controller retries without that option
+and remembers the choice for this model in the current process. Even at
+zero temperature, two runs can produce different interpretations.
 
 For air-gapped or credential-free reproduction, deterministic mode handles the
 same case classes the playbook covers with no external dependency. `--dry-run`
@@ -322,7 +291,7 @@ also exercises the live MCP plumbing without contacting the API.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `ANTHROPIC_API_KEY not set` | env var missing | `export ANTHROPIC_API_KEY=...` |
+| `ANTHROPIC_API_KEY not set` | env var missing | Set the variable through your secret manager. |
 | `MCP handshake timeout` | `dfir-mcp` subprocess crashed at startup | Run `python3 -m dfir_mcp.server_stdio` directly to see the error |
 | `tools/list returns 0 tools` | Wrong PYTHONPATH | `export PYTHONPATH="$PWD/dfir_mcp/src:..."` |
 | `Loop hangs` | Claude waiting on a `tool_result` that never arrived | Check `live_tool_calls.jsonl` for the last call — likely a parser raised silently |

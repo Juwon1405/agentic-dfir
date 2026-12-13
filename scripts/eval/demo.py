@@ -2,24 +2,15 @@
 """
 demo.py — fast pipeline sanity check (no API key needed).
 
-This is the quick "is the machine wired up correctly" check you run right after
-a clone, before spending tokens. It drives the agent over case-01's
-self-contained evidence in deterministic mode (scripted reasoning, so it needs
-no key and is instant) and proves the three properties a reviewer wants to see:
+Run a deterministic check against the bundled case-01 fixture. It compares
+the reported IDs to the expected IDs, checks for links to audit entries,
+compares before/after file hashes and tests rejection of an unregistered
+tool. The hallucinations field counts missing audit links. It does not
+measure whether a model interpreted evidence correctly.
 
-  1. ACCURACY    — recovers both ground-truth findings (F-001 unusual binary,
-                   F-013 IP-KVM insertion): recall 1.0, zero hallucinations
-                   (every finding chains to a real MCP call in audit.jsonl).
-  2. INTEGRITY   — every evidence file's SHA-256 is identical before and after
-                   (the agent reads, never writes), and the audit chain verifies.
-  3. CONTAINMENT — an unregistered destructive call (execute_shell) is refused,
-                   demonstrating the allow-list boundary.
-
-It is not a benchmark and it is not where model quality is measured — that's
-`scripts.eval.self` (our cases) and `scripts.eval.external` (public datasets),
-both of which require an API key and run the real model. demo just confirms the
-rig is sound; if demo is green, any recall difference there is the model, not
-the toolchain.
+This check exercises no model. Use scripts.eval.self or scripts.eval.external
+for model benchmarks. For a prepared evidence directory, start with
+python3 analyze.py --evidence /path/to/evidence --preflight.
 
 Usage:
   python3 -m scripts.eval.demo

@@ -8,7 +8,7 @@ against the tree it describes:
 2. every documented command exists (``python3 -m dfir_*`` / ``scripts.*``
    modules, ``scripts/*.py``, ``scripts/eval/*.py``, ``examples/*.sh``,
    ``analyze.py``);
-3. every tool-surface count (total / native / SIFT) equals what
+3. every tool-surface count (total / native / external) equals what
    ``dfir_mcp.list_tools()`` registers right now;
 4. the newest released version in ``CHANGELOG.md`` equals the version in every
    ``*/pyproject.toml``;
@@ -259,18 +259,19 @@ _NUM = r"\b(\d+)[*_]{0,2}\s+"
 # (pattern, key) — key is the surface figure the captured number must equal;
 # "functions" decides between native and total from the phrase itself.
 _COUNT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    # "48 native functions", "48 native + 25 SIFT", "48 native pure-Python …"
+    # Native parser counts appear separately in the catalog.
     (re.compile(_NUM + r"native\b", re.I), "native"),
-    # "25 SIFT Workstation tool adapters", "25 SIFT adapters", "(… + 25 SIFT)",
-    # "25 SIFT Workstation" at line end — but not "5 SIFT adapter layer guarantees".
+    # Require the word "adapter" for generic labels so a count of
+    # external evaluation cases cannot be mistaken for a tool count.
     (
         re.compile(
-            _NUM + r"SIFT\b(?:\s+Workstation)?(?:\s+tool)?"
-            r"(?:\s+adapters?\b(?!\s+layer)|(?=\s*(?:[).,;:—–-]|=|$)))",
-            re.I,
+            _NUM + r"(?:external|optional|SIFT(?:\s+Workstation)?)"
+            r"(?:\s+tool)?\s+adapters?\b(?!\s+layer)",
+            re.IGNORECASE,
         ),
         "sift",
     ),
+    (re.compile(_NUM + r"SIFT\b(?=\s*(?:[).,;:—–-]|=|$))", re.IGNORECASE), "sift"),
     # "73 tools", "73 typed read-only MCP tools", "72 typed MCP tools"
     (re.compile(_NUM + r"(?:typed[,\s]+)?(?:read-only\s+)?(?:MCP\s+)?tools\b", re.I), "total"),
     # "73 read-only functions", "73 registered functions",
@@ -284,7 +285,7 @@ _COUNT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "functions",
     ),
     (re.compile(_NUM + r"functions\b(?=,?\s+\d+\s+native\b)", re.I), "total"),
-    # "73 total — 48 native + 25 SIFT adapters"
+    # Summary rows may include a total and both tool families.
     (re.compile(_NUM + r"total\b(?=\s*[—–-]*\s*\d+\s+native\b)", re.I), "total"),
 ]
 
@@ -393,3 +394,29 @@ def test_ground_truth_finding_count_matches_docs():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_runtime_versions_match_the_distribution():
+    import subprocess
+
+    from dfir_mcp.server import SERVER_INFO
+
+    import dfir_agent
+    import dfir_audit
+    import dfir_corr
+    import dfir_mcp
+
+    expected = changelog_released_version()
+    for package in (dfir_agent, dfir_audit, dfir_corr, dfir_mcp):
+        assert package.__version__ == expected, package.__name__
+    assert SERVER_INFO["version"] == expected
+    output = subprocess.check_output(
+        [sys.executable, str(REPO / "analyze.py"), "--version"], text=True
+    )
+    assert output.strip() == f"Agentic-DFIR {expected}"
+
+def test_external_cases_are_distinct_from_external_adapters():
+    patterns = [pattern for pattern, key in _COUNT_PATTERNS if key == "sift"]
+    assert any(p.search("25 external tool adapters") for p in patterns)
+    assert any(p.search("25 optional adapters") for p in patterns)
+    assert not any(p.search("3 external-evaluation cases") for p in patterns)

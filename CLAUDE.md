@@ -8,7 +8,7 @@
 > finding totals, or the version number). Those change every time we ship;
 > pinning them here would contradict our own *measure-don't-guess* rule and add
 > one more surface to keep in sync. For any live number, run the **Verify**
-> block — it is the single source of truth.
+> block against the current checkout.
 
 ## What this project is
 
@@ -20,8 +20,8 @@ read-only MCP boundary), not in the prompt.
 
 ```yaml
 Stack:    Python 3.10+, MCP, Anthropic SDK (live mode only)
-Surface:  two layers — native pure-Python forensic functions + SIFT-tool adapters
-Modes:    deterministic (default) / live / dry-run
+Surface:  two layers — native pure-Python forensic functions + external adapters
+Modes:    local preflight (default for --evidence) / live investigation / sample evaluation
 License:  MIT
 ```
 
@@ -29,11 +29,21 @@ Exact tool / test / case / finding counts and the current version are
 intentionally **not pinned here** — run **Verify** for live values, or read
 `pyproject.toml` / `CHANGELOG.md` for the version.
 
+## Investigation workflow
+
+Run `python3 analyze.py --evidence DIR --preflight` for a local inventory.
+Live analysis requires an explicit review mode and sends data to the model
+provider. Keep case files and run outputs outside the repository.
+See [Investigations](./docs/investigations.md) for the output files and
+[the MCP reference](./docs/mcp-reference.md) for tool inputs. After changing
+the registry, run `python3 scripts/generate_mcp_reference.py` and the tests
+in `tests/test_mcp_inventory.py`.
+
 ## Repository map
 
 ```
 dfir_audit/      SHA-256-chained JSONL logger — tamper-evident audit of every MCP call
-dfir_mcp/        Custom MCP server — typed, read-only forensic functions (native + SIFT adapters)
+dfir_mcp/        Custom MCP server — typed, read-only forensic functions (native + external adapters)
 dfir_agent/      Iteration controller, hypothesis tracker, deterministic + live loops
 dfir_corr/       Cross-artifact correlation engine — DuckDB joins, contradiction flagging
 dfir_playbook/   Senior-analyst YAML playbooks — DATA, not a Python package
@@ -91,7 +101,7 @@ export PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src
 python3 -m pytest tests/ dfir_corr/tests/ -q
 
 # Tool surface — must exactly match the set asserted by tests/test_mcp_surface.py.
-# This prints the live total / native / SIFT split:
+# This prints the live total / native / external split:
 PYTHONPATH=dfir_mcp/src python3 -c "import dfir_mcp; t=dfir_mcp._REGISTRY; \
 s=[k for k in t if k.startswith('sift_')]; print(len(t), len(t)-len(s), len(s))"
 

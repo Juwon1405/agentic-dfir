@@ -15,7 +15,7 @@ References (all open / public):
   • Red Hat RHEL Security Guide ch.7 — anacron, cron.d directory layout
   • Iodine paper — Yarrin & Andersson 2009 (DNS tunneling over A/CNAME/NULL records)
   • Paul A. Vixie — RFC 1035 (DNS) + RFC 3833 (DNS threat model)
-  • SANS FOR572 — Advanced Network Forensics (DNS C2 detection patterns)
+  • FOR572 — Advanced Network Forensics (DNS C2 detection patterns)
   • Splunk Security Essentials — DNS tunneling detection rule patterns
   • MITRE ATT&CK: T1204 (User Execution), T1053.003 (Cron), T1071.004 (DNS),
     T1568.002 (Domain Generation Algorithms), T1572 (Protocol Tunneling)
@@ -75,7 +75,7 @@ _SUSPICIOUS_URL_PATTERNS = [
         "download timestamp, sender name. Flags suspicious downloaders (non-browser "
         "apps), suspicious URL patterns (raw IP, pastesites, archive/script extensions, "
         "darknet origins). References: Sarah Edwards QuarantineV2 schema (mac4n6.com), "
-        "Apple Launch Services Reference, SANS FOR518. MITRE ATT&CK: T1204 (User "
+        "Apple Launch Services Reference, FOR518. MITRE ATT&CK: T1204 (User "
         "Execution), T1566.002 (Spearphishing Link), T1105 (Ingress Tool Transfer)."
     ),
     schema={
@@ -90,7 +90,8 @@ _SUSPICIOUS_URL_PATTERNS = [
             "time_window_end": {"type": "string", "description": "ISO 8601 end filter"},
             "flagged_only": {
                 "type": "boolean",
-                "description": "If true, return only events with suspicious flags (default false)",
+                "description": "Return only events with suspicious flags.",
+                "default": False,
             },
             "cursor": {"type": "integer", "description": "Pagination cursor", "default": 0},
             "limit": {"type": "integer", "description": "Max rows to return", "default": 200},
@@ -369,7 +370,7 @@ def _flag_cron_command(cmd: str) -> list[str]:
         "Detects attacker-pattern signals: curl-pipe-shell, wget-pipe-shell, base64 "
         "decode, eval, raw-IP URLs, darknet TLDs, netcat listeners, bash /dev/tcp "
         "redirects, /tmp/*.sh, @reboot triggers. References: crontab(5), anacrontab(5), "
-        "Red Hat RHEL Security Guide ch.7, SANS FOR577. MITRE ATT&CK: T1053.003 (Cron), "
+        "Red Hat RHEL Security Guide ch.7, FOR577. MITRE ATT&CK: T1053.003 (Cron), "
         "T1059.004 (Unix Shell), T1546 (Event Triggered Execution)."
     ),
     schema={
@@ -377,8 +378,8 @@ def _flag_cron_command(cmd: str) -> list[str]:
         "properties": {
             "evidence_root": {
                 "type": "string",
-                "description": "Root path to scan (default '/'). Use evidence_root/ for mounted images.",
-                "default": "/",
+                "description": "Directory under the evidence root. The default scans that root.",
+                "default": ".",
             },
             "flagged_only": {
                 "type": "boolean",
@@ -391,7 +392,7 @@ def _flag_cron_command(cmd: str) -> list[str]:
     },
 )
 def parse_linux_cron_jobs(
-    evidence_root: str = "/",
+    evidence_root: str = ".",
     flagged_only: bool = False,
     cursor: int = 0,
     limit: int = 500,
@@ -480,7 +481,7 @@ _DNS_QUERY_PATTERNS = [
         "parent domain in short window, rare TXT/NULL/CNAME record types, and "
         "well-known tunneling tool signatures (Iodine, dnscat2, DNScat-B). Supports "
         "BIND9 query.log, dnsmasq syslog, and generic FQDN-extraction fallback. "
-        "References: SANS FOR572 'Advanced Network Forensics', Iodine paper "
+        "References: FOR572 'Advanced Network Forensics', Iodine paper "
         "(Yarrin & Andersson 2009), RFC 1035, RFC 3833. MITRE ATT&CK: T1071.004 "
         "(Application Layer Protocol: DNS), T1568.002 (DGA), T1572 (Protocol "
         "Tunneling), TA0011 (Command and Control)."

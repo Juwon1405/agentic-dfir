@@ -5,7 +5,10 @@ Short answers to the questions that come up first about Agentic-DFIR: what it is
 ## Project basics
 
 ### What is Agentic-DFIR, in one sentence?
-An autonomous DFIR agent on the SANS SIFT Workstation that thinks like a senior analyst — architecture-first, not prompt-first.
+Agentic-DFIR uses read-only tools to examine collected artifacts and lets a second model check the proposed findings.
+
+### How do I start with my own evidence?
+Run `python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight` to check the directory locally. See [Quick start](./QUICKSTART.md) before sharing case data with the API.
 
 ### What does the name mean?
 It is literal: *agentic* — an autonomous, iterative, auditable loop rather than a wrapper around an LLM — plus *DFIR*, digital forensics and incident response. Nothing in the name needs decoding. See [About the name](./about-the-name.md) for the four-phase plan.
@@ -14,7 +17,7 @@ It is literal: *agentic* — an autonomous, iterative, auditable loop rather tha
 No. Original work, MIT licensed. The MCP protocol is from Anthropic, and Claude is the LLM used in live mode, but the architecture and code are independent.
 
 ### Is this a personal project?
-Yes. This is a personal, independent project, built outside any employer relationship; all work, opinions, and code in the repository are the author's own and do not represent the views of any organization the author is affiliated with. The Author section of the [README](../README.md) makes that explicit.
+Yes. See the [author information](../README.md#author) and the [contribution guide](../CONTRIBUTING.md).
 
 ### Was AI used in the development?
 Yes, openly. The "Development approach" section of the [Overview](./overview.md) discloses Claude as a coding collaborator. Architectural decisions, threat coverage taxonomy, MITRE mapping, and final review are human-driven; implementation, synthetic evidence generation, test scaffolding, and documentation drafting were AI-accelerated. Every commit is reviewed before it lands.
@@ -22,10 +25,10 @@ Yes, openly. The "Development approach" section of the [Overview](./overview.md)
 ## Technical
 
 ### Is the MCP surface really fixed in size?
-Yes. `tests/test_mcp_surface.py` asserts the exact positive set, and `tests/test_mcp_bypass.py` asserts it again together with a negative set. If a 74th tool appears or any of the 73 disappears, the tests fail on the next CI run.
+Yes. `tests/test_mcp_surface.py` asserts the exact positive set, and `tests/test_mcp_bypass.py` asserts it again together with a negative set. The tests fail when a registered name appears or disappears without a matching update to the expected list.
 
 ### Does Agentic-DFIR work without the Claude API?
-Yes. The deterministic demo path (`bash examples/demo-run.sh`) runs end-to-end with no API key, and `python3 -m dfir_agent --case test --out /tmp/out --mode live --dry-run` exercises the real MCP stdio plumbing with a scripted mock model. Live mode (real Claude model + MCP stdio) is available but optional. See [Live mode](./live-mode.md).
+Yes. Preflight runs locally without a key. The deterministic demo path (`bash examples/demo-run.sh`) runs end-to-end with no API key, and `python3 -m dfir_agent --case test --out /tmp/out --mode live --dry-run` exercises the real MCP stdio plumbing with a scripted mock model. Live mode (real Claude model + MCP stdio) is available but optional. See [Live mode](./live-mode.md).
 
 ### How big is the audit log?
 One JSONL line per MCP call, roughly 570 bytes each: the committed reference run [`examples/out/ref-01/audit.jsonl`](../examples/out/ref-01/audit.jsonl) holds 3 entries in 1,704 bytes. A run that makes a few dozen calls therefore produces an audit log in the tens of kilobytes. The chain is verified at the end of every deterministic run; tampered logs are detected.
@@ -33,8 +36,8 @@ One JSONL line per MCP call, roughly 570 bytes each: the committed reference run
 ### Why DuckDB and not SQLite?
 DuckDB handles columnar joins on millions of rows orders of magnitude faster than SQLite, which matters for MFT-scale timeline correlation. SQLite is fine for the audit log; DuckDB is right for `dfir-corr`. See [Architecture — Why DuckDB](./architecture.md#why-duckdb).
 
-### Will it run on other Linux distributions outside SIFT?
-Yes. The host is **Linux only** — the SANS SIFT Workstation (Ubuntu 22.04) is the primary target, and other distributions (RHEL / Rocky / AlmaLinux 8+, Fedora) work via their package manager. macOS and Windows are **not** supported as the host (the Plaso / libyal toolchain doesn't build cleanly on them). This is about *where the agent runs* — macOS and Windows **evidence** are fully supported as analysis targets (dedicated artifact parsers; self-evaluation case-03 is itself a macOS investigation). See [Platform support](./platform-support.md).
+### Which Linux distributions can I use?
+Use a Linux analysis workstation. The installer supports Ubuntu 22.04 and includes package manager steps for RHEL, Rocky Linux, AlmaLinux 8+ and Fedora. The native Python parsers run without the optional external tools. macOS and Windows are **not** supported as the host (the Plaso / libyal toolchain doesn't build cleanly on them). This is about *where the agent runs* — macOS and Windows **evidence** are fully supported as analysis targets (dedicated artifact parsers; self-evaluation case-03 is itself a macOS investigation). See [Platform support](./platform-support.md).
 
 ### Why Python and not Rust / Go?
 Three reasons:
@@ -47,30 +50,37 @@ If a specific function needed to be rewritten in a faster language (e.g. an MFT 
 ## Safety & guarantees
 
 ### Can the agent damage evidence?
-No. By construction. The MCP surface has no write functions, and the evidence directory is mounted read-only at the OS level. See [Architecture-first vs prompt-first](./architecture-first-vs-prompt-first.md) and [Threat model](./threat-model.md).
+The MCP tools expose no general file writer. Mount the evidence read-only
+and keep derived files and results separate. The operator controls those
+mounts. See [Threat model](./threat-model.md).
 
 ### Can the agent make stuff up?
-It can, in the sense that any LLM can. The architectural guarantee is *not* that the agent never hallucinates. The guarantee is that:
-1. Every finding carries the audit_ids of the MCP calls that produced it
-2. The audit log is replayable and tamper-evident
-3. `dfir-corr` flags contradictions as `UNRESOLVED` rather than hiding them
 
-So a hallucinated finding either (a) carries no audit_id, which is visible in the report and is counted as a hallucination by the demo scorer, or (b) has an audit_id, in which case a human reviewer can trace it back to the logged call (`python3 -m dfir_audit trace <audit.jsonl> <finding_id>`), replay it, and confirm.
+Yes. A model can quote a real event and draw the wrong conclusion. For
+`--evidence` investigations the controller checks citations against tool
+output. Invalid primary citations leave a claim unsupported. A second model
+can challenge a cited finding. Verify the original records yourself.
 
 ### What if the LLM ignores the system prompt?
-Doesn't matter. The system prompt is not a security boundary. The MCP surface is. See [Architecture-first vs prompt-first](./architecture-first-vs-prompt-first.md).
+
+The model can only request tools registered on the MCP server. Malicious
+content in the evidence can still influence which tools it chooses and
+which facts it reports. Read the [tool boundary guide](./architecture-first-vs-prompt-first.md).
 
 ### What's NOT in scope for safety?
-- Confidentiality of the evidence (the agent reads everything you mount)
-- Network egress prevention (run in an air-gapped environment if you care)
-- Resource exhaustion (use container limits)
 
-These are deployment concerns. Agentic-DFIR addresses them by *not* being responsible for them. The full list is in [Threat model — Out of scope](./threat-model.md#out-of-scope-be-honest).
+Live investigation sends case data to Anthropic. Choose local preflight
+only if sharing is prohibited. Restrict access to the evidence and results
+and set resource limits on your workstation. See the
+[threat model](./threat-model.md#out-of-scope-be-honest).
 
 ## Comparison with adjacent tools
 
-### How is this different from Velociraptor?
-Velociraptor is excellent for *collection*. Agentic-DFIR is for *reasoning over collected evidence*. They compose: a Velociraptor flow collects, the [collector adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter) converts the output into an evidence root, then `dfir-agent --case` reasons over it.
+### Can I analyze an existing collection?
+
+Yes. Prepare a directory of collected artifacts and run
+`python3 analyze.py --evidence DIR --preflight`. Check the inventory
+before selecting live analysis. No particular collector is required.
 
 ### How is this different from KAPE?
 KAPE is similar — collection / triage. Same compositional answer.

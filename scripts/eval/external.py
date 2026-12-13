@@ -2,9 +2,8 @@
 """
 external.py — measure the LLM on public third-party DFIR images (needs a key).
 
-This proves Agentic-DFIR runs on real, externally-authored evidence, not just
-our own synthetic cases. It drives the external-evaluation cases, which map to
-public datasets:
+Each model runs separately on public sample cases with known answers.
+This benchmark does not run the analyst and reviewer workflow.
 
   external-evaluation/case-01  ->  NIST CFReDS Hacking Case   (cfreds)
   external-evaluation/case-02  ->  Ali Hadi Web-Server #1     (hadi1)
@@ -30,12 +29,12 @@ calling the API.
 
 Usage
 -----
-  export ANTHROPIC_API_KEY=sk-ant-...
+  # Set ANTHROPIC_API_KEY before running a live sample evaluation.
 
   # one external case, one model (download/adapt if needed, then analyse)
   python3 -m scripts.eval.external --case external-evaluation/case-01
 
-  # all three, comparison matrix
+  # compare models across the external samples
   python3 -m scripts.eval.external \\
       --models claude-haiku-4-5-20251001 claude-sonnet-4-6 claude-opus-4-8
 
@@ -286,7 +285,7 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
         return row
 
     _auth_mode = resolve_auth_mode(model)
-    print(f"  → {case_ref}  [{model} · {_auth_mode}]")
+    print(f"  → {case_ref}  [{model} / {_auth_mode}]")
     proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True)
     if proc.returncode != 0:
         err_lines = (proc.stderr or proc.stdout or "").strip().splitlines()
@@ -322,9 +321,9 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     findings_path = out_dir / "findings.json"
     truth_path = CASE_ROOT / case_ref / "truth.json"
 
-    # The findings=0 non-determinism retry lives in analyze.py (the command this
-    # shells out to), so latest_out_dir already reflects the guarded result —
-    # we just record it here.
+    # Only sample evaluations retry an empty findings list once. Read the
+    # final sample run here. The separate --evidence workflow never retries
+    # solely because the analyst reported no findings.
     try:
         summ = json.loads((out_dir / "summary.json").read_text())
         usage = summ.get("usage", {})
@@ -334,14 +333,8 @@ def run_one(case_ref: str, model: str, *, dry_run: bool) -> dict:
     except Exception:
         pass
 
-    # FAILED detection: no token usage means the LLM call never completed
-    # (rate-limit / usage-limit / transport error) even though analyze.py exited
-    # 0 and normalised an empty report. Scoring it as a 0% "success" would poison
-    # the mean recall and hide the failure behind "N/N succeeded". Mark it failed
-    # and DO NOT score: recall stays None, so the ledger/history exclude it from
-    # the mean (they already skip None) and render "—" instead of a fake 0%
-    # (distinguishable from a genuine 0%), while the Done count and the non-zero
-    # exit code reflect the failure.
+    # Missing usage prevents us from distinguishing an incomplete run
+    # from a genuine zero score. Exclude this result from the mean.
     if row["tokens_in"] is None and row["tokens_out"] is None:
         row["error"] = "no LLM response (empty token usage — likely rate/usage limit)"
         print(f"     FAILED: {row['error']}")
@@ -409,7 +402,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--case", help="one case ref, e.g. external-evaluation/case-01 "
-                                   "(default: all 3 external cases)")
+                                   "(default: all external samples)")
     ap.add_argument("--models", nargs="+", default=[DEFAULT_MODEL])
     ap.add_argument("--prepare-only", action="store_true",
                     help="fetch + materialise evidence_root, no API calls")

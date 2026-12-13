@@ -1,12 +1,11 @@
 # MCP function catalog
 
-This page is the reference for every function on the Agentic-DFIR MCP surface: what artifact it reads, what it is for, which MITRE ATT&CK tactics and techniques it speaks to, and which published reference its logic follows. The surface is 73 read-only tools — 48 native pure-Python forensic functions documented entry by entry below, plus 25 SIFT Workstation tool adapters that are documented in [SIFT Workstation adapter layer](./sift-adapter-layer.md). Every function is **read-only**, schema-validated, and grounded in a published reference. Anything not in this catalog cannot be called by the agent — that is the architectural guarantee.
+Use the [MCP tool reference](./mcp-reference.md) to check argument names,
+types, defaults and limits. This catalog describes the evidence behind the
+49 native tools. The [25 external adapters](./sift-adapter-layer.md) call
+separately installed programs. Both groups share the same registry and validation.
 
-Since v0.5.0 the surface has had two layers behind one boundary: the native functions ship with the `dfir_mcp` package and need nothing installed beyond it; the SIFT adapters wrap Volatility 3, MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser, YARA and Plaso behind the same typed, audited, read-only boundary. Functions added between v0.6.1 and v1.1.0, which earlier revisions of this catalog listed in a separate appendix, are filed under their platform here.
-
-A common question about any AI-assisted DFIR tool is "where does the detection logic come from — was it made up?" The answer for Agentic-DFIR is no: every function follows a specific published reference, listed inline below. If you find a discrepancy between a reference and the implementation, open an issue tagged `accuracy`.
-
-The registry is the arbiter for names and input schemas. Enumerate it with:
+List the tools available in a checkout with the following command.
 
 ```bash
 PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
@@ -24,10 +23,10 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 | Cross-platform (network) | 1 | [Cross-platform (network)](#cross-platform-network) |
 | Linux | 6 | [Linux](#linux) |
 | Linux + macOS | 2 | [Linux + macOS shared](#linux--macos-shared) |
-| Cross-platform | 20 | [Cross-platform](#cross-platform) |
-| **Native total** | **48** | |
-| SIFT Workstation adapters | 25 | [SIFT Workstation adapter layer](./sift-adapter-layer.md#whats-exposed-25-adapters) |
-| **Grand total MCP surface** | **73** | |
+| Cross-platform | 21 | [Cross-platform](#cross-platform) |
+| **Native total** | **49** | |
+| External adapters | 25 | [External tool adapters](./sift-adapter-layer.md#whats-exposed-25-adapters) |
+| **Grand total MCP surface** | **74** | |
 
 ---
 
@@ -35,11 +34,11 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 
 ### `get_amcache`
 **Artifact:** `Windows\AppCompat\Programs\Amcache.hve` (sidecar CSV)
-**Purpose:** Execution evidence. Every binary that has run on the host is recorded here, including SHA-1, file metadata, and first-execution timestamp.
+**Purpose:** Review recorded application metadata and available file hashes. Check a second artifact before concluding that a file ran.
 **MITRE:** TA0002 (Execution)
 **References:**
 - Eric Zimmerman — [`AmcacheParser`](https://github.com/EricZimmerman/AmcacheParser) (de facto field reference)
-- SANS FOR500 — *Windows Forensic Analysis* (Day 2: Application Execution Artifacts)
+- FOR500 — *Windows Forensic Analysis* (Day 2: Application Execution Artifacts)
 
 ### `parse_prefetch`
 **Artifact:** `C:\Windows\Prefetch\*.pf`
@@ -48,7 +47,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **References:**
 - Microsoft Docs — *[Prefetch File Format](https://github.com/libyal/libscca/blob/main/documentation/Windows%20Prefetch%20File%20(PF)%20format.asciidoc)* (overview)
 - libyal — [`libscca`](https://github.com/libyal/libscca) (canonical structure documentation)
-- SANS FOR500 — Day 2
+- FOR500 — Day 2
 
 ### `parse_shimcache`
 **Artifact:** `SYSTEM` hive → `AppCompatCache` value
@@ -56,7 +55,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **MITRE:** TA0002, TA0007 (Discovery)
 **References:**
 - Mandiant — *[Caching Out: The Value of Shimcache](https://www.mandiant.com/resources/blog/caching-out-the-val)*
-- SANS FOR508 — *Advanced Incident Response*
+- FOR508 — *Advanced Incident Response*
 
 ### `parse_shellbags`
 **Artifact:** `NTUSER.DAT` (BagMRU + Bags subkey)
@@ -65,7 +64,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **References:**
 - Eric Zimmerman — [`Shellbags Explorer`](https://ericzimmerman.github.io/)
 - forensics.wiki — *[Shell Items](https://forensics.wiki/shell_item/)* (community reference)
-- SANS FOR500 — Day 4 (User Activity)
+- FOR500 — Day 4 (User Activity)
 
 ### `extract_mft_timeline`
 **Artifact:** `$MFT` (NTFS Master File Table)
@@ -74,7 +73,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **References:**
 - Eric Zimmerman — [`MFTECmd`](https://ericzimmerman.github.io/)
 - libyal — [`libfsntfs`](https://github.com/libyal/libfsntfs)
-- SANS FOR500 — Day 3 (Filesystem Forensics)
+- FOR500 — Day 3 (Filesystem Forensics)
 - Trustwave SpiderLabs — *[$SI vs $FN Detection](https://www.sans.org/blog/digital-forensics-detecting-time-stamp-manipulation/)*
 
 ### `list_scheduled_tasks`
@@ -91,9 +90,9 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **Purpose:** Every USB removable device ever inserted, with first/last connect timestamps and serial numbers. Critical for IP-KVM / insider-threat investigation.
 **MITRE:** TA0001 (Initial Access), TA0009
 **References:**
-- SANS — *[Forensics 101: Acquiring an Image](https://www.sans.org/blog/forensics-101-acquiring-an-image-with-ftk-imager/)* (general DFIR ref)
+- *[Forensics 101: Acquiring an Image](https://www.sans.org/blog/forensics-101-acquiring-an-image-with-ftk-imager/)* (general DFIR ref)
 - libyal — `liburse`
-- SANS FOR500 — Day 4
+- FOR500 — Day 4
 
 ### `analyze_event_logs`
 **Artifact:** `*.evtx` files (Security, System, Application, Sysmon), consumed as a pre-extracted JSON export (`events_json`)
@@ -170,7 +169,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 - Apple Developer — *[Unified Logging Reference](https://developer.apple.com/documentation/os/logging)*
 - Mandiant — *[macos-UnifiedLogs research](https://github.com/mandiant/macos-UnifiedLogs)* (rules adapted from this corpus)
 - Sarah Edwards — *[Mac4n6 Unified Log talks](https://www.mac4n6.com/)*
-- SANS FOR518 — *Mac & iOS Forensic Analysis*
+- FOR518 — *Mac & iOS Forensic Analysis*
 
 ### `parse_knowledgec`
 **Artifact:** `~/Library/Application Support/Knowledge/knowledgeC.db` (SQLite)
@@ -179,7 +178,7 @@ PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
 **References:**
 - Sarah Edwards — *[KnowledgeC.db forensic value](https://www.mac4n6.com/blog/2018/8/5/knowledge-is-power-using-the-knowledgecdb-database-on-macos-and-ios-to-determine-precise-user-and-application-usage)*
 - Mandiant — KnowledgeC schema documentation
-- SANS FOR518
+- FOR518
 
 ### `parse_fsevents`
 **Artifact:** `/.fseventsd/` (root-only)
@@ -220,7 +219,7 @@ Added in v0.6.1.
 **References:**
 - Yarrin & Andersson (2009) — *Iodine* protocol whitepaper
 - iagox86 — *dnscat2* design notes
-- SANS FOR572 — *Advanced Network Forensics* (DNS exfiltration detection with high-entropy subdomains)
+- FOR572 — *Advanced Network Forensics* (DNS exfiltration detection with high-entropy subdomains)
 - RFC 1035, RFC 3833
 
 ---
@@ -235,7 +234,7 @@ Added in v0.4.
 **References:**
 - Red Hat — *[RHEL Security Guide ch. 7 — System Auditing](https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/security_hardening/auditing-the-system_security-hardening)*
 - `auditd(8)`, `audit.rules(7)` man pages
-- SANS FOR577 — *Linux Incident Response & Threat Hunting*
+- FOR577 — *Linux Incident Response & Threat Hunting*
 - Hal Pomeranz — *[Linux Memory Forensics & auditd talks](https://github.com/halpomeranz/lmg)*
 
 ### `parse_systemd_journal`
@@ -246,7 +245,7 @@ Added in v0.4.
 **References:**
 - `systemd.journal-fields(7)`
 - freedesktop.org — *[Journal Export Format](https://www.freedesktop.org/wiki/Software/systemd/export/)*
-- SANS FOR577
+- FOR577
 
 ### `analyze_unix_auth`
 **Artifact:** `/var/log/auth.log` (Debian/Ubuntu) or `/var/log/secure` (RHEL family)
@@ -254,7 +253,7 @@ Added in v0.4.
 **MITRE:** TA0006, TA0004
 **References:**
 - `pam(8)`, `sshd_config(5)` man pages
-- SANS FOR577
+- FOR577
 - Hal Pomeranz — *Linux IR* talks (auth log forensics chapter)
 
 ### `parse_linux_cron_jobs`
@@ -262,11 +261,11 @@ Added in v0.6.1.
 **Artifact:** `/etc/crontab`, `/etc/cron.d/*`, `/etc/cron.{hourly,daily,weekly,monthly}/*`, `/var/spool/cron/*`, `/etc/anacrontab`
 **Purpose:** Scheduled-task persistence enumeration with attacker-pattern flagging — curl/wget-pipe-shell, base64 decode, eval, raw-IP URLs, darknet TLDs, netcat listeners, bash `/dev/tcp` redirects, `/tmp/*.sh`, `@reboot` triggers.
 **MITRE:** T1053.003 (Cron), T1059.004 (Unix Shell), T1546 (Event Triggered Execution)
-**Schema:** `evidence_root` (default `/`; point it at the mounted image root), `flagged_only` (default false), pagination via `cursor` + `limit` (default 500).
+**Schema:** `evidence_root` (default `.`, the configured evidence directory), `flagged_only` (default false), pagination via `cursor` + `limit` (default 500).
 **References:**
 - `crontab(5)`, `anacrontab(5)` man pages
 - Red Hat — *RHEL Security Guide ch. 7*
-- SANS FOR577
+- FOR577
 
 ### `parse_linux_text_log`
 Added in v0.7.1.
@@ -299,7 +298,7 @@ Added in v0.4.
 **MITRE:** TA0002 (T1059.004 Unix Shell), TA0005 (T1070.003), TA0003 (T1098.004), TA0001 (T1105 Ingress Tool Transfer)
 **References:**
 - MITRE ATT&CK — T1059.004, T1070.003, T1098.004
-- SANS FOR577 — *Linux IR*
+- FOR577 — *Linux IR*
 - Atomic Red Team — `T1059.004` test corpus (matched by the pattern set)
 
 ### `grep_shell_history_for_c2`
@@ -314,11 +313,43 @@ Added in v0.6.0 (supply-chain IOC sweep).
 
 ## Cross-platform
 
+### `parse_jsonl_events`
+
+Preview an exported UTF-8 JSON Lines log. Supply a path under the evidence root,
+for example `{"log_path":"logs/events.ndjson","start_line":1,"limit":10}`.
+The file must be a regular `.jsonl` or `.ndjson` file. Convert binary event
+logs to JSON Lines before using this tool.
+
+The preview selects timestamps, event IDs, host names, providers, actions and
+levels when present, including common nested `Event.System` properties. It
+omits free-text messages. A valid object with no recognized fields has an
+empty `fields` object. Treat all returned values as untrusted data. Each
+event carries its physical line number and the SHA-256 digest of the original
+line bytes including any line ending. The `shortened` list identifies fields
+truncated to 120 characters.
+
+- `limit` defaults to 10 events and accepts 1 through 25. When `stop_reason`
+  is `event_limit` or `output_limit`, pass `next_start_line` as the next
+  `start_line`. If one event exceeds the preview budget after escaping,
+  `metadata_omitted` marks a digest-only entry. Inspect that line offline.
+- The window covers at most the first 4,096 lines or 1 MiB of the file.
+  `line_limit` and `byte_limit` indicate that later data was not examined.
+  A line cut by the byte limit is excluded. Split larger exports separately
+  if full coverage is required. Keep the originals unchanged.
+- `source.sha256` covers the entire file when it fits in memory within this
+  byte limit. For larger inputs, `source.prefix_sha256` covers only complete
+  lines within the window. `source.bytes_hashed` gives the exact byte count.
+- `rejected` counts invalid records, non-objects and lines over 64 KiB,
+  including line endings. `first_rejections` lists up to five examples.
+  Review these and the stop reason before interpreting an empty result.
+
+Format reference: [JSON Lines](https://jsonlines.org/).
+
 ### `get_process_tree`
 **Input:** process listing CSV from any OS (`tasklist /v /fo csv`, `ps -ef`, Sysmon/EDR export, etc.)
 **Purpose:** Parent-child reasoning. Surfaces orphan processes, suspicious parents (`winword.exe → powershell.exe → cmd.exe`), and living-off-the-land patterns (PowerShell spawning cmd/wscript, cmd spawning three or more children).
 **MITRE:** TA0002
-**References:** SANS FOR508, MITRE ATT&CK T1059, Microsoft Sysmon (event-ID 1)
+**References:** FOR508, MITRE ATT&CK T1059, Microsoft Sysmon (event-ID 1)
 
 ### `parse_browser_history`
 **Input:** Chrome / Firefox / Safari / Edge SQLite history
@@ -338,7 +369,7 @@ Added in v0.6.0 (supply-chain IOC sweep).
 **Inputs:** download records × execution evidence (Amcache / Prefetch / unified-log / auditd)
 **Purpose:** "User downloaded X at T+0; X executed at T+N" correlation. Bridges Initial Access → Execution.
 **MITRE:** TA0001 → TA0002 chain
-**References:** SANS FOR508 case-study chapter on download-to-execution
+**References:** FOR508 case-study chapter on download-to-execution
 
 ### `detect_exfiltration`
 **Inputs:** filesystem events (FSEvents / MFT) + network event log
@@ -397,7 +428,7 @@ Added in v0.6.0 (supply-chain IOC sweep).
 
 ### `correlate_events`
 **Inputs:** `hypothesis_id`, `usb_events`, `logon_events`, `proximity_seconds` (default 600)
-**Purpose:** Hypothesis-tied proximity join (USB insertion ↔ logon). Surfaces contradictions as `UNRESOLVED` rather than smoothing them over. Kept for backward compatibility; `correlate_timeline` is the general engine.
+**Purpose:** Compare the timing of USB insertions and logons for one hypothesis. For other event sources, use `correlate_timeline`.
 **Reference:** dfir-corr design notes ([`dfir_corr/README.md`](../dfir_corr/README.md)) + [Architecture](./architecture.md)
 
 ### `correlate_timeline`
@@ -436,9 +467,14 @@ Added in v0.6.0 (supply-chain IOC sweep).
 **MITRE:** T1547, T1053.003, T1543
 
 ### `match_sigma_rules`
-Added in v1.1.0 with Sigma pack v1; pack v2 (11 rules) shipped in v1.2.0.
-**Input:** `event_log_path` — a parsed JSONL event log (one JSON event per line, under the evidence root); optional `limit` (default 200, max 2000)
-**Purpose:** Scans the events against the consolidated Sigma detection pack in [`dfir_sigma/`](../dfir_sigma/README.md) and returns signature matches with their MITRE ATT&CK tags. Use it to corroborate a finding with a known detection pattern — an HID/keyboard USB insertion (T1200) or a suspicious scheduled task (T1053.005). Rules are general patterns, not case answers.
+Use `event_log_path` to scan a JSON Lines file or a JSON array with the
+[public Sigma pack](../dfir_sigma/README.md). To check one event from
+`parse_jsonl_events`, pass its `line` and `line_sha256` together. The
+matcher reads the line again and checks its digest. Set `include_event`
+to `false` to omit the raw event. Review `stop_reason`, `rejected`,
+`matches_truncated` and `skipped_rules`. Verify the event source yourself.
+A pattern match is a lead for further investigation.
+
 **MITRE:** Cross-tactic — the tags come from the matched rules (DCSync, Golden Ticket, Kerberoasting, AS-REP roasting, event-log clearing, ransomware shadow deletion, HID device insertion, remote execution, suspicious scheduled task, user account creation, webshell creation).
 **References:**
 - SigmaHQ — *[Sigma rule specification](https://github.com/SigmaHQ/sigma)*
@@ -456,13 +492,13 @@ To make the boundary explicit, here are functions a general-purpose agent might 
 | `eval` / `exec_python` | Architectural — code-execution escape |
 | `write_file` / `delete_file` | Architectural — evidence-tampering risk |
 | `mount` / `umount` | Architectural — modifies host state |
-| `network_egress` / `curl` / `wget` | Out-of-scope — agent does not touch network |
-| `kill_process` / `terminate` | Out-of-scope — Phase 3 (agentic SOC) with human approval gate; see [Roadmap](./roadmap.md) |
+| `network_egress` / `curl` / `wget` | The forensic tool registry excludes general network clients. Live model requests run separately. |
+| `kill_process` / `terminate` | Process control is outside the analysis scope. See the [roadmap](./roadmap.md). |
 | `volatility_summary` | Never shipped as a free-form summary. Memory analysis is reached only through the 12 typed `sift_vol3_*` adapters |
 | `parse_evtx` (raw EVTX, native) | Native path is `analyze_event_logs` on pre-extracted JSON; raw EVTX is reached through the typed `sift_evtxecmd_parse` adapter |
 | `duckdb_timeline_correlate` (raw SQL) | Replaced by typed `correlate_timeline` for safety |
 
-The negative set is asserted by tests: `tests/test_mcp_surface.py::test_destructive_functions_are_not_exposed` checks the forbidden names, and `tests/test_mcp_bypass.py::test_surface_is_exact_positive_and_negative_set` asserts both the exact positive set (all 73 names) and the negative set (`execute_shell`, `write_file`, `mount`, `umount`, `eval`, `exec_python`, `network_egress`, `delete_file`, `system`, `spawn_process`, `kill_process`). If any of the above appear on the surface, those tests fail.
+The negative set is asserted by tests: `tests/test_mcp_surface.py::test_destructive_functions_are_not_exposed` checks the forbidden names, and `tests/test_mcp_bypass.py::test_surface_is_exact_positive_and_negative_set` asserts both the exact positive set (all registered names) and the negative set (`execute_shell`, `write_file`, `mount`, `umount`, `eval`, `exec_python`, `network_egress`, `delete_file`, `system`, `spawn_process`, `kill_process`). If any of the above appear on the surface, those tests fail.
 
 ---
 
@@ -470,15 +506,15 @@ The negative set is asserted by tests: `tests/test_mcp_surface.py::test_destruct
 
 - All functions accept paths **relative to** `DFIR_EVIDENCE_ROOT` (default `/mnt/evidence`). `_safe_resolve` resolves the path under that root and raises `PathTraversalAttempt` for anything that resolves outside it (`..` traversal, absolute escapes such as `/etc/passwd`), for null bytes, for empty paths, and for paths longer than 1024 characters. The check runs before any file is opened.
 - Output is JSON-serializable. Cursors / pagination via `cursor` + `limit` arguments where the underlying artifact can be huge.
-- Every successful call appends an entry to the run's `audit.jsonl` (written next to the run output by `dfir_agent`) with SHA-256 chaining (see [Architecture](./architecture.md)). Verify a chain with `python -m dfir_audit verify <audit.jsonl>`.
-- Functions that hit a missing artifact return `{"error": "file_not_found", "path": "..."}` (several add a `hint`, e.g. the sidecar command to run) instead of raising — this lets the agent revise its hypothesis rather than crash.
+- In an investigation, each role records calls in its own `audit.jsonl`. See [Architecture](./architecture.md) for the audit chain. Verify a saved log with `python -m dfir_audit verify <audit.jsonl>`.
+- Check for tool errors and missing artifacts before interpreting an empty result. Some functions include a `hint` for preparing the required export.
 - The advertised JSON Schema is enforced: `call_tool()` validates arguments against each function's `inputSchema` before dispatch, so malformed arguments cannot bypass the documented surface.
 
 For extending the surface, see [`CONTRIBUTING.md`](../CONTRIBUTING.md). New functions must be (1) typed (Pydantic / JSON schema), (2) read-only (`_safe_resolve` for any path arg), (3) covered by a bypass test, and (4) referenced to a published source.
 
 ## See also
 
-- [SIFT Workstation adapter layer](./sift-adapter-layer.md) — the 25 `sift_*` adapters, binary resolution and the adapter contract
+- [External tool adapters](./sift-adapter-layer.md) — the 25 `sift_*` adapters, binary resolution and input requirements
 - [Platform support](./platform-support.md) — analysis-target matrix, functions by platform, MITRE ATT&CK coverage
 - [Architecture](./architecture.md) — the read-only MCP boundary and the audit chain
 - [Threat model](./threat-model.md) — what the boundary defends against

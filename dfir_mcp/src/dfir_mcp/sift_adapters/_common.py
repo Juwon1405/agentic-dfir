@@ -1,38 +1,9 @@
 """
-sift_adapters._common — Shared subprocess + safety helpers for SIFT tool wrappers.
+sift_adapters._common — Shared helpers for external forensic tools.
 
-Design principles (must hold for every adapter in this package):
-
-  1. READ-ONLY ENFORCEMENT
-       Every wrapper accepts evidence paths as input but writes *only* to a
-       per-call temporary directory. The agent has no path to write back to
-       evidence. The MCP boundary blocks rm/dd/shred/mv/cp/wget/curl/ssh.
-
-  2. AUDIT-CHAIN COMPATIBILITY
-       Every wrapper returns the SHA-256 of its primary input file so
-       dfir_audit can chain it into the case ledger. Any output artifact
-       (e.g. CSV from MFTECmd) is *also* hashed before parsing.
-
-  3. TIMEOUT BY DEFAULT
-       Subprocess calls are timeout-bounded. A hung Volatility plugin or
-       runaway log2timeline run cannot freeze the agent loop.
-
-  4. STRUCTURED OUTPUT
-       Wrappers parse the tool's stdout/CSV/JSON into a plain Python dict
-       before returning. The LLM never sees raw shell output (which would
-       be a prompt-injection vector when filenames contain attacker text).
-
-  5. GRACEFUL DEGRADATION
-       When the SIFT tool is not installed, the wrapper raises
-       SiftToolNotFoundError with the install command. The agent can
-       fall back to dfir_mcp's native pure-Python implementation.
-
-The set of tools this module exposes IS part of the agent's attack surface.
-Adding new ones requires:
-  - read-only verification
-  - timeout default
-  - SHA-256 of inputs and outputs
-  - error path that does not leak filesystem layout
+Resolve executable paths, check evidence inputs and run subprocesses
+with a timeout. Callers can request SHA-256 digests for output files.
+Use separate locations for temporary files and retained derived data.
 """
 from __future__ import annotations
 
@@ -46,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Sequence
 
-# Re-use the parent package's evidence root so SIFT adapters share the same
+# Re-use the parent package's evidence root so external adapters share the same
 # sandbox boundary as native dfir-mcp tools.
 from dfir_mcp import EVIDENCE_ROOT, PathTraversalAttempt, _safe_resolve, _sha256
 
@@ -55,11 +26,11 @@ DEFAULT_TIMEOUT_SECONDS = 600  # 10 minutes — generous for a single Volatility
 
 
 class SiftToolNotFoundError(RuntimeError):
-    """Raised when a SIFT tool binary is not on PATH (or not at the configured path)."""
+    """Raised when the configured executable cannot be found."""
 
 
 class SiftToolFailedError(RuntimeError):
-    """Raised when a SIFT tool returned a non-zero exit code or hit a timeout."""
+    """Raised when an external tool returned a non-zero exit code or hit a timeout."""
 
 
 @dataclass
@@ -115,20 +86,12 @@ def _search_repo_bins(binary: str) -> str | None:
 
 def _which(binary: str, env_var: str | None = None) -> str:
     """
-    Resolve a SIFT tool binary.
+    Resolve an external program.
 
-    Resolution order:
-        1. Environment variable override (e.g. DFIR_VOLATILITY3_BIN=/opt/vol),
-           but ONLY if it points at a real executable. A stale/wrong override
-           is ignored (with a warning) and we fall through — it must never hide
-           a perfectly good binary that's on PATH.
-        2. shutil.which() lookup on PATH
-        3. installer-staged repo bin dirs (bin/, bin/zimmerman/, adapter bin/)
-        4. raise SiftToolNotFoundError
-
-    This indirection lets users override paths when SIFT tools live outside
-    PATH (e.g. virtualenv, custom install location), and lets a fresh install
-    that staged EZ Tools into bin/zimmerman/ work with no env setup at all.
+    Prefer a valid executable override (e.g. DFIR_VOLATILITY3_BIN=/opt/vol).
+    If the override is unusable, warn and continue with PATH followed by
+    installer directories (bin/, bin/zimmerman/ and the adapter bin/).
+    Raise SiftToolNotFoundError when no executable can be resolved.
     """
     if env_var:
         override = os.environ.get(env_var)
@@ -156,7 +119,7 @@ def _which(binary: str, env_var: str | None = None) -> str:
     if staged:
         return staged
     raise SiftToolNotFoundError(
-        f"SIFT tool {binary!r} not found on PATH or in the installer-staged "
+        f"External tool {binary!r} not found on PATH or in the installer-staged "
         f"bin/ dirs. Set {env_var or 'a tool-specific env var'} to its "
         f"absolute path, or run scripts/install.sh to stage it."
     )
@@ -180,7 +143,7 @@ def run_tool(
     capture_files: Sequence[str | Path] | None = None,
 ) -> SubprocessResult:
     """
-    Run a SIFT tool subprocess with timeout + audit logging.
+    Run an external program with a timeout and optional output hashing.
 
     Args:
         cmd: Command list (NOT a string — no shell interpolation).
@@ -207,7 +170,7 @@ def run_tool(
         )
     except subprocess.TimeoutExpired as e:
         raise SiftToolFailedError(
-            f"SIFT tool timed out after {timeout}s: {cmd[0]}"
+            f"External tool timed out after {timeout}s: {cmd[0]}"
         ) from e
     except FileNotFoundError as e:
         raise SiftToolNotFoundError(f"binary not found: {cmd[0]}") from e
@@ -238,11 +201,8 @@ def run_tool(
 
 def safe_evidence_input(path_str: str) -> Path:
     """
-    Resolve an evidence path under EVIDENCE_ROOT, with read-access verification.
-
-    All SIFT adapters MUST pass user-supplied paths through this function
-    before invoking subprocess. This is the boundary that makes path
-    traversal structurally impossible.
+    Check that an input path resolves inside EVIDENCE_ROOT and exists.
+    Call this helper before passing an evidence path to an external tool.
     """
     p = _safe_resolve(path_str)
     if not p.exists():

@@ -1,14 +1,13 @@
 """
 sift_adapters.pecmd — Eric Zimmerman PECmd wrapper.
 
-PECmd parses Windows Prefetch files (.pf) into structured CSV. Prefetch is
-one of the most reliable artifacts of program execution on Windows.
+PECmd exports Windows Prefetch files (.pf) to CSV.
 
 Tool: PECmd (.NET 6 cross-platform)
 Source: https://github.com/EricZimmerman/PECmd
-On SIFT: bundled in /opt/EricZimmermanTools/
+Example tool directory: /opt/EricZimmermanTools/
 
-What we expose:
+Registered tools:
     sift_pecmd_parse           Parse Prefetch directory or single .pf file
     sift_pecmd_run_history     Convenience: extract last-N-runs per executable
 """

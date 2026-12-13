@@ -11,9 +11,19 @@
 ## Project summary
 
 Autonomous DFIR agent. A senior-analyst loop calls **typed, read-only** MCP
-tools (two layers: native pure-Python functions + SIFT-tool adapters), logs
+tools (two layers: native pure-Python functions + external adapters), logs
 every call in a SHA-256-chained audit, and emits a findings report.
 Python 3.10+, MIT.
+
+## Investigation workflow
+
+Run `python3 analyze.py --evidence DIR --preflight` for a local inventory.
+Live analysis requires an explicit review mode and sends data to the model
+provider. Keep case files and run outputs outside the repository.
+See [Investigations](./docs/investigations.md) for the output files and
+[the MCP reference](./docs/mcp-reference.md) for tool inputs. After changing
+the registry, run `python3 scripts/generate_mcp_reference.py` and the tests
+in `tests/test_mcp_inventory.py`.
 
 ## Repository map
 
@@ -39,7 +49,7 @@ python3 tests/test_mcp_surface.py        # tool-surface drift (asserts the exact
 python3 tests/test_mcp_bypass.py         # adversarial / read-only guard
 python3 -m pytest dfir_corr/tests/ -q    # correlation engine
 
-# Live tool count / native / SIFT split
+# Live tool count / native / external split
 PYTHONPATH=dfir_mcp/src python3 -c "import dfir_mcp; t=dfir_mcp._REGISTRY; \
 s=[k for k in t if k.startswith('sift_')]; print(len(t), len(t)-len(s), len(s))"
 

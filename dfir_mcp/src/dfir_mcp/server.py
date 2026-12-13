@@ -5,33 +5,19 @@ Launch from Claude Code with:
     claude mcp add agentic-dfir python3 -m dfir_mcp.server
 
 The server exposes exactly the set of tools registered via @tool. Nothing
-else is reachable. This is the 'live' runtime used by the `--mode live`
-path; the `--mode deterministic` path used in CI does not need this
-because it imports the tool registry in-process.
+else is reachable. The investigation controller uses the SDK entry point in
+server_stdio.py. This compatibility server uses the same registry.
 """
 from __future__ import annotations
 
 import json
-import logging
 import sys
 
-from . import list_tools, call_tool
+from . import __version__, list_tools
+from ._transport import invoke
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "dfir-mcp", "version": "2.0.0"}
-
-# Server-side diagnostics go to stderr so they don't corrupt the
-# JSON-RPC stream on stdout. The MCP client still receives a clean
-# JSON-RPC error; this adds a full traceback on the server console
-# (the stdio subprocess) so an operator can see WHY a tool failed,
-# not just that it failed.
-logging.basicConfig(
-    level=logging.INFO,
-    stream=sys.stderr,
-    format="%(asctime)s [dfir-mcp] %(levelname)s %(message)s",
-)
-_log = logging.getLogger("dfir_mcp.server")
-
+SERVER_INFO = {"name": "dfir-mcp", "version": __version__}
 
 def _send(msg: dict) -> None:
     sys.stdout.write(json.dumps(msg) + "\n")
@@ -44,9 +30,15 @@ def _error(req_id, code, message):
 
 
 def _handle(req: dict) -> None:
+    if not isinstance(req, dict) or not isinstance(req.get("method"), str):
+        _error(None, -32600, "invalid request")
+        return
     method = req.get("method")
     req_id = req.get("id")
-    params = req.get("params") or {}
+    params = req.get("params", {})
+    if not isinstance(params, dict):
+        _error(req_id, -32602, "expected an object for params")
+        return
 
     if method == "initialize":
         _send({
@@ -62,30 +54,22 @@ def _handle(req: dict) -> None:
                "result": {"tools": list_tools()}})
     elif method == "tools/call":
         name = params.get("name")
-        args = params.get("arguments") or {}
-        try:
-            out = call_tool(name, args)
-            _send({"jsonrpc": "2.0", "id": req_id, "result": {
-                "content": [{"type": "text", "text": json.dumps(out)}],
-                "isError": False,
-            }})
-        except KeyError as e:
-            # Unknown/unregistered tool — return MCP-level error, not exception.
-            # This is an expected, benign condition (the guardrail working),
-            # so log at INFO without a traceback.
-            _log.info("tool not found: %s", e)
-            _error(req_id, -32601, str(e))
-        except Exception as e:
-            # Unexpected failure inside a tool. Log the full traceback to
-            # stderr so the operator can diagnose it; the client still gets
-            # a clean JSON-RPC error with no stack details leaked over the wire.
-            _log.error("tool execution failed: %s: %s",
-                       type(e).__name__, e, exc_info=True)
-            _error(req_id, -32000, f"{type(e).__name__}: {e}")
+        args = params.get("arguments", {})
+        if not isinstance(name, str) or not isinstance(args, dict):
+            _error(req_id, -32602, "invalid tool parameters")
+            return
+        if not any(t["name"] == name for t in list_tools()):
+            _error(req_id, -32601, "ToolNotFound")
+            return
+        text, failed = invoke(name, args)
+        _send({"jsonrpc": "2.0", "id": req_id, "result": {
+            "content": [{"type": "text", "text": text}],
+            "isError": failed,
+        }})
     elif method in ("notifications/initialized", "notifications/cancelled"):
         pass  # notifications have no id
     else:
-        _error(req_id, -32601, f"method not found: {method}")
+        _error(req_id, -32601, "method not found")
 
 
 def main() -> int:

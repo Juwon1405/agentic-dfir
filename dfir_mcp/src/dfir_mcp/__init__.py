@@ -22,6 +22,7 @@ Functions (all implemented end-to-end, zero scaffolds):
     list_scheduled_tasks     Tasks/ directory enumeration
     detect_persistence       Run keys + Services + Tasks (3 mechanisms)
     analyze_event_logs       EVTX (JSON) — rule-based alerts
+    parse_jsonl_events       Bounded event preview with line digests
 
   Cross-artifact
     correlate_events         Simple proximity join (kept for back-compat)
@@ -31,10 +32,11 @@ All read-only. Paths sandboxed via _safe_resolve.
 """
 from __future__ import annotations
 
-import csv
 import copy
+import csv
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -56,6 +58,8 @@ from typing import Callable
 _DFIR_CORR_SRC = Path(__file__).resolve().parent.parent.parent.parent / "dfir_corr" / "src"
 if _DFIR_CORR_SRC.exists() and str(_DFIR_CORR_SRC) not in sys.path:
     sys.path.insert(0, str(_DFIR_CORR_SRC))
+
+__version__ = "3.0.0"
 
 EVIDENCE_ROOT = Path(os.environ.get("DFIR_EVIDENCE_ROOT", "/mnt/evidence"))
 
@@ -109,15 +113,25 @@ _REGISTRY: dict[str, ToolSpec] = {}
 
 def tool(name, description, schema):
     def wrap(fn):
+        if name in _REGISTRY:
+            raise ValueError(f"Duplicate MCP tool: {name}")
+        public = copy.deepcopy(schema)
+        public["additionalProperties"] = False
+        for key, prop in public["properties"].items():
+            if prop["type"] == "integer":
+                if key in {"limit", "timeout_seconds"}:
+                    prop.setdefault("minimum", 1)
+                elif key == "cursor":
+                    prop.setdefault("minimum", 0)
         _REGISTRY[name] = ToolSpec(name=name, description=description,
-                                   schema=schema, handler=fn)
+                                   schema=public, handler=fn)
         return fn
     return wrap
 
 
 def list_tools():
     return [{"name": t.name, "description": t.description,
-             "inputSchema": t.schema} for t in _REGISTRY.values()]
+             "inputSchema": copy.deepcopy(t.schema)} for t in _REGISTRY.values()]
 
 
 def _schema_type_matches(expected, value) -> bool:
@@ -178,6 +192,15 @@ def _validate_arguments(tool_name: str, schema: dict, arguments: dict) -> dict:
                 f"{tool_name}.{key}: expected {expected_type}, got "
                 f"{type(value).__name__}"
             )
+        if "items" in prop_schema:
+            for index, item in enumerate(value):
+                item_type = prop_schema["items"]["type"]
+                if not _schema_type_matches(item_type, item):
+                    raise TypeError(f"{tool_name}.{key}[{index}]: expected {item_type}")
+        if "pattern" in prop_schema and not re.search(prop_schema["pattern"], value):
+            raise ValueError(f"{tool_name}.{key}: invalid format")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"{tool_name}.{key}: expected a finite number")
         if "enum" in prop_schema and value not in prop_schema["enum"]:
             raise ValueError(f"{tool_name}.{key}: value {value!r} not in enum")
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -193,9 +216,13 @@ def _validate_arguments(tool_name: str, schema: dict, arguments: dict) -> dict:
     return validated
 
 
+class ToolNotFound(KeyError):
+    """Distinguish unknown tools from missing fields inside a parser."""
+
+
 def call_tool(name, arguments):
-    if name not in _REGISTRY:
-        raise KeyError(f"ToolNotFound: '{name}' is not exposed by dfir-mcp")
+    if not isinstance(name, str) or name not in _REGISTRY:
+        raise ToolNotFound("ToolNotFound: unregistered tool")
     spec = _REGISTRY[name]
     return spec.handler(**_validate_arguments(name, spec.schema, arguments))
 
@@ -751,8 +778,8 @@ def analyze_event_logs(events_json, limit_alerts=500):
     description="Simple proximity join — USB vs logon. Kept for back-compat.",
     schema={"type": "object", "properties": {
         "hypothesis_id": {"type": "string"},
-        "usb_events": {"type": "array"},
-        "logon_events": {"type": "array"},
+        "usb_events": {"type": "array", "items": {"type": "object"}},
+        "logon_events": {"type": "array", "items": {"type": "object"}},
         "proximity_seconds": {"type": "integer", "default": 600},
     }, "required": ["hypothesis_id"]},
 )
@@ -772,8 +799,8 @@ def correlate_events(hypothesis_id, usb_events=None, logon_events=None,
                 "Accepts any list of event dicts; joins cross-source events "
                 "within window_seconds sharing actor or target.",
     schema={"type": "object", "properties": {
-        "events": {"type": "array"},
-        "rules": {"type": "array"},
+        "events": {"type": "array", "items": {"type": "object"}},
+        "rules": {"type": "array", "items": {"type": "string"}},
         "window_seconds": {"type": "integer", "default": 300},
     }, "required": ["events"]},
 )
@@ -1104,7 +1131,7 @@ def parse_knowledgec(knowledgec_db, event_stream=None, limit=500):
                          "description": "CSV produced by fsevents-parser "
                                         "(https://github.com/dlcowen/FSEventsParser)"},
         "path_contains": {"type": "string"},
-        "flag_filter": {"type": "array",
+        "flag_filter": {"type": "array", "items": {"type": "string"},
                         "description": "e.g. ['Created', 'Renamed', 'Removed']"},
         "limit": {"type": "integer", "default": 500},
     }, "required": ["fsevents_csv"]},
@@ -1472,9 +1499,9 @@ def analyze_downloads(downloads_source, mode="auto", limit=200):
                 "this malware get here?' — it answers by joining browser "
                 "download records against Prefetch/Amcache/process tree.",
     schema={"type": "object", "properties": {
-        "downloads": {"type": "array",
+        "downloads": {"type": "array", "items": {"type": "object"},
                       "description": "output[items] from analyze_downloads"},
-        "executions": {"type": "array",
+        "executions": {"type": "array", "items": {"type": "object"},
                        "description": "list of {ts, image, pid, ppid} "
                                       "from get_process_tree or Amcache"},
         "window_seconds": {"type": "integer", "default": 86400,
@@ -1550,13 +1577,13 @@ def correlate_download_to_execution(downloads, executions, window_seconds=86400)
                 "suspicious domains, clipboard-staging, and abnormal byte "
                 "transfer patterns. Answers 'did data leave, and how?'",
     schema={"type": "object", "properties": {
-        "fsevents_or_mft": {"type": "array",
+        "fsevents_or_mft": {"type": "array", "items": {"type": "object"},
                             "description": "items[] from parse_fsevents or "
                                            "extract_mft_timeline"},
-        "network_events": {"type": "array",
+        "network_events": {"type": "array", "items": {"type": "object"},
                            "description": "list of {ts, dst_host, dst_ip, "
                                           "bytes_sent, bytes_recv, process}"},
-        "browser_history": {"type": "array",
+        "browser_history": {"type": "array", "items": {"type": "object"},
                             "description": "items[] from parse_browser_history"},
         "min_archive_bytes": {"type": "integer", "default": 1_048_576},
     }, "required": []},
@@ -1910,9 +1937,9 @@ def analyze_windows_logons(security_events_json,
                 "creation events containing remote-admin tooling (PsExec, "
                 "WMIExec, WinRM, PowerShell remoting, SC/SCHTASKS on \\\\host).",
     schema={"type": "object", "properties": {
-        "logons":   {"type": "array",
+        "logons":   {"type": "array", "items": {"type": "object"},
                      "description": "successes list from analyze_windows_logons"},
-        "processes": {"type": "array",
+        "processes": {"type": "array", "items": {"type": "object"},
                       "description": "process records from get_process_tree"},
         "proximity_seconds": {"type": "integer", "default": 60},
     }, "required": []},
@@ -2475,10 +2502,10 @@ def parse_linux_shell_history(history_path):
                 "SYSTEM-context process creation. On Unix: SSH as user then "
                 "sudo/su to root. Returns linked transitions with timing.",
     schema={"type": "object", "properties": {
-        "logons":    {"type": "array",
+        "logons":    {"type": "array", "items": {"type": "object"},
                       "description": "Windows logons (from analyze_windows_logons) "
                                      "OR Unix SSH accepts (from analyze_unix_auth)"},
-        "privilege_events": {"type": "array",
+        "privilege_events": {"type": "array", "items": {"type": "object"},
                              "description": "Sudo/su on Unix, or Windows "
                                             "processes with user='SYSTEM' "
                                             "or integrity_level='High'"},
@@ -2626,6 +2653,7 @@ DEFAULT_WEB_ROOTS = [
         "time_window_start": {"type": "string"},
         "time_window_end": {"type": "string"},
         "error_ratio_threshold": {"type": "number", "default": 0.5,
+                                  "minimum": 0, "maximum": 1,
                                    "description": "IPs with >= this ratio of 4xx/5xx flagged"},
     }, "required": ["access_log"]},
 )
@@ -3134,12 +3162,12 @@ LSASS_DUMP_INDICATORS = {
                 "execution with Sysmon Event 10 (ProcessAccess) and sensitive-"
                 "path reads.",
     schema={"type": "object", "properties": {
-        "processes": {"type": "array",
+        "processes": {"type": "array", "items": {"type": "object"},
                       "description": "process records from get_process_tree"},
         "sysmon_events_json": {"type": "string",
                                "description": "optional Sysmon events "
                                               "(Event 10 = ProcessAccess)"},
-        "file_accesses": {"type": "array",
+        "file_accesses": {"type": "array", "items": {"type": "object"},
                           "description": "optional list of {ts, path, "
                                          "process, pid} records"},
     }, "required": []},
@@ -3340,8 +3368,8 @@ RANSOMWARE_INDICATORS = {
                 "appearing, and mass file renames to known ransomware "
                 "extensions.",
     schema={"type": "object", "properties": {
-        "processes": {"type": "array"},
-        "fsevents_or_mft": {"type": "array"},
+        "processes": {"type": "array", "items": {"type": "object"}},
+        "fsevents_or_mft": {"type": "array", "items": {"type": "object"}},
         "mass_kill_window_seconds": {"type": "integer", "default": 120},
     }, "required": []},
 )
@@ -3518,7 +3546,7 @@ EVASION_INDICATORS = {
                 "(forensic artifact of timestomp).",
     schema={"type": "object", "properties": {
         "events_json": {"type": "string"},
-        "processes": {"type": "array"},
+        "processes": {"type": "array", "items": {"type": "object"}},
         "mft_csv": {"type": "string"},
         "timestomp_si_fn_tolerance_seconds": {"type": "integer", "default": 5},
     }, "required": []},
@@ -3694,7 +3722,7 @@ DISCOVERY_INDICATORS = {
                 "cat /etc/passwd). Flags high-volume sequences that look "
                 "like scripted attacker reconnaissance.",
     schema={"type": "object", "properties": {
-        "processes": {"type": "array"},
+        "processes": {"type": "array", "items": {"type": "object"}},
         "burst_threshold": {"type": "integer", "default": 5,
                             "description": "commands within burst_seconds "
                                            "to flag as scripted recon"},
@@ -3992,7 +4020,7 @@ def _load_extension(name: str):
 # v0.4 expansion: Linux + macOS coverage (4 functions)
 _v04 = _load_extension("_v04_expansion")  # noqa: E402
 
-# v0.5 expansion: SIFT Workstation tool adapters. Adapters subprocess into
+# v0.5 expansion: external adapters. Adapters subprocess into
 # Volatility 3, MFTECmd, EvtxECmd, PECmd, RECmd, AmcacheParser, YARA, and
 # Plaso. Wrapped in read-only EVIDENCE_ROOT sandbox + SHA-256 audit + timeout
 # guards. Adapters fail loudly via SiftToolNotFoundError when their tool isn't
@@ -4022,3 +4050,5 @@ _v06 = _load_extension("_v06_macos_linux")  # noqa: E402
 # general behavioural patterns sourced from / modelled on SigmaHQ — not case
 # answers. Importing registers the match_sigma_rules @tool.
 _v07 = _load_extension("_v07_sigma")  # noqa: E402
+
+_jsonl = _load_extension("_jsonl")

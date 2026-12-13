@@ -1,7 +1,6 @@
-"""End-to-end tests for the tiered case-study layout and analyze.py.
+"""Check sample discovery and the evaluation CLI without a model request.
 
-These assert the *structure and contracts* of the overhauled platform; they do
-not call the Anthropic API (live runs need a key and are out of scope for CI).
+The separate investigation CLI tests cover user-supplied evidence.
 """
 import json
 import os
@@ -21,7 +20,7 @@ TIERS = ("self-evaluation", "external-evaluation")
 
 
 # --------------------------------------------------------------------------- #
-# new layout exists and every case is complete
+# Sample folders and expected answers
 # --------------------------------------------------------------------------- #
 
 def test_tier_directories_exist():
@@ -78,7 +77,7 @@ def test_get_case_unknown_fails():
 
 
 # --------------------------------------------------------------------------- #
-# analyze.py CLI contracts
+# Sample selection and missing credentials
 # --------------------------------------------------------------------------- #
 
 def _run(args, *, key=False):
@@ -93,7 +92,7 @@ def _run(args, *, key=False):
 def test_help_exits_zero():
     r = _run(["--help"])
     assert r.returncode == 0
-    assert "live mode only" in r.stdout.lower()
+    assert "--evidence" in r.stdout and "--review-model" in r.stdout
 
 
 def test_list_needs_no_key():
@@ -103,8 +102,8 @@ def test_list_needs_no_key():
     assert "external-evaluation/case-03" in r.stdout
 
 
-def test_fail_fast_without_key_exact_message():
-    r = _run([])
+def test_all_samples_requires_key():
+    r = _run(["--all-samples"])
     assert r.returncode == 1
     assert r.stderr.rstrip("\n") == (
         "Error: ANTHROPIC_API_KEY is not set. Export it first:\n"
@@ -152,3 +151,12 @@ def test_sample_evidence_realistic_unreferenced_in_source():
         if "sample-evidence-realistic" in path.read_text(errors="ignore"):
             hits.append(str(path.relative_to(REPO)))
     assert not hits, f"stale sample-evidence-realistic refs: {hits}"
+
+
+def test_sample_summary_excludes_workstation_identifiers(tmp_path):
+    sample = analyze.get_case("self-evaluation/case-01")
+    analyze._normalize_outputs(sample, tmp_path, "example")
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["agent_version"] == analyze.VERSION
+    assert not {"host", "os", "evidence_root", "out_dir"} & summary.keys()
+    assert str(tmp_path) not in json.dumps(summary)

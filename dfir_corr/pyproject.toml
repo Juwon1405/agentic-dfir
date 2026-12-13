@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dfir-corr"
-version = "2.0.0"
+version = "3.0.0"
 description = "Cross-artifact correlation engine — DuckDB-backed timeline joins and contradiction flagging for Agentic-DFIR"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/Juwon1405/agentic-dfir"
-Documentation = "https://github.com/Juwon1405/agentic-dfir/wiki/dfir-corr"
+Documentation = "https://github.com/Juwon1405/agentic-dfir/blob/main/dfir_corr/README.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

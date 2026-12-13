@@ -31,7 +31,7 @@ Prompt-first safety is **convention**. Any sufficiently motivated agent — or a
 
 An architecture-first agent looks like this:
 
-- The MCP surface is exactly the typed function set, by name — 48 native forensic functions plus 25 SIFT Workstation adapters, 73 tools in total. They are read-only by construction. The list is in [`mcp-function-catalog.md`](./mcp-function-catalog.md).
+- The MCP surface is exactly the typed function set, by name — native forensic functions and external adapters. They are read-only by construction. The list is in [`mcp-function-catalog.md`](./mcp-function-catalog.md).
 - `execute_shell`, `write_file`, `mount`, `eval`, `exec`, `spawn`, `system`, `os.system`, `subprocess.run` — none of them exist on the surface.
 - Trying to call any of them produces `ToolNotFound`. Verified by an explicit bypass test ([`tests/test_mcp_bypass.py`](../tests/test_mcp_bypass.py)).
 - The evidence directory is mounted **read-only at the OS level**. Even if a function in `dfir-mcp` had a bug, the mount would refuse the write.

@@ -1,22 +1,18 @@
 """
 sift_adapters.plaso — Plaso (log2timeline + psort) wrapper.
 
-Plaso is the heavyweight super-timeline tool. It extracts events from
-hundreds of artifact types into a single timeline, then `psort` filters
-and renders. On the SIFT Workstation, log2timeline.py is the canonical
-super-timeline generator.
+Use log2timeline.py to extract events into a Plaso storage file.
+Use psort.py to filter the stored events and export a timeline.
 
 Tool: log2timeline.py + psort.py (Python — Plaso project)
 Source: https://github.com/log2timeline/plaso
-On SIFT: pre-installed
 
-What we expose:
+Registered tools:
     sift_plaso_log2timeline   Extract a Plaso storage file from evidence
     sift_plaso_psort          Filter + render an existing Plaso storage to L2T CSV
 
-Note: Plaso runs are typically multi-hour on real disks. Default timeouts
-are generous. Most cases want to run log2timeline once on disk image,
-cache the .plaso storage, then run psort multiple times to slice.
+For repeated queries, retain the derived .plaso file separately and
+run psort on that file for each time range.
 """
 from __future__ import annotations
 
@@ -119,6 +115,7 @@ def _resolve_storage_input(storage_path: str) -> Path:
                 "description": "Relative or absolute path under DFIR_DERIVED_ROOT for the .plaso file",
             },
             "parsers": {
+                "default": "",
                 "type": "string",
                 "description": "Comma-separated parser preset (e.g. 'mft,evtx,prefetch'). Empty = all.",
             },
@@ -188,6 +185,7 @@ def sift_plaso_log2timeline(
                 "description": "Output format (l2tcsv, json_line, dynamic)",
             },
             "filter_expression": {
+                "default": "",
                 "type": "string",
                 "description": "psort filter expression (e.g. 'date > \"2026-04-22\"')",
             },

@@ -1,65 +1,29 @@
-# Running on the SIFT Workstation
+# Linux workstation setup for optional external tools
 
-A short setup guide for getting Agentic-DFIR running on a SANS SIFT Workstation
-VM — from a fresh SIFT image to a verified run against your own evidence. It is
-the SIFT-specific version of the [Operator guide](./operator-guide.md); the
-commands are the same, the notes are about what SIFT already provides and where
-its defaults get in the way.
+Use this guide on a Linux analysis workstation. For native Python
+parsers, follow the [quick start](./QUICKSTART.md). A prepared evidence
+directory is sufficient for the local check.
 
-## Why SIFT is the primary target
+## When to install external tools
 
-SANS SIFT Workstation v22.04 is the de-facto open-source DFIR distribution,
-used by every SANS FOR-class student and most working analysts. It ships with:
+Use Volatility for memory images and Plaso for super-timelines. Check what your workstation has installed before relying on an adapter.
+The [adapter guide](./sift-adapter-layer.md) covers binary selection and
+missing tools.
 
-- The forensic toolchain Agentic-DFIR expects (Volatility, Plaso, Eric Zimmerman
-  tools, hindsight)
-- Mounted-evidence conventions (`/mnt/case-evidence`, read-only by default)
-- Python 3.10+
+## Step 1 — Prepare the workstation
 
-The project is primarily validated on SIFT v22.04. Other Linux distros work;
-this is just the most reproducible path. The 25 SIFT adapters on the MCP
-surface (12 Volatility 3, 9 Eric Zimmerman tools, 2 YARA, 2 Plaso) shell out
-to these binaries; when one is missing the adapter fails loudly with
-`SiftToolNotFoundError` and the 48 native parsers keep working
-(see [SIFT adapter layer](./sift-adapter-layer.md)).
-
-## Step 1 — Get SIFT
-
-If you don't have it, download it from https://www.sans.org/tools/sift-workstation/.
-It is a large VM image; VMware, VirtualBox, and Parallels images all work.
-
-Default user: `sansforensics` (SIFT) — we'll create / use `analyst` for
-Agentic-DFIR so the prompt matches the documentation:
-
-```bash
-sudo adduser analyst
-sudo usermod -aG sudo analyst
-su - analyst
-```
-
-(Or just stay as `sansforensics`. The docs reference `analyst@siftworkstation`
-for visual consistency, not as a hard requirement.)
+Start with a Linux analysis workstation
+and a regular user account. Use a read-only evidence mount
+and a separate, private results directory.
 
 ## Step 2 — Install Agentic-DFIR
 
-The installer installs into whatever Python environment is active (it never
-forces a private venv — activate one first if you want isolation), clones and
-installs the collector adapter as a sibling checkout, stages a SHA-256-verified
-Velociraptor binary, and adds the SIFT toolchain (yara, Volatility 3, Plaso)
-and the Eric Zimmerman Tools. It has no options other than `--help`; it checks
-each step and skips what SIFT already provides:
+Use the [Python installation](./QUICKSTART.md#install-the-analysis-packages)
+in the 3.0.0 source directory. The optional
+[full installer](./operator-guide.md#optional-full-linux-installer)
+can update the checkout, download external tools and change system packages.
 
-```bash
-cd ~
-git clone https://github.com/Juwon1405/agentic-dfir.git
-cd agentic-dfir
-bash scripts/install.sh
-```
-
-Run it as your normal user, not with `sudo` — the installer refuses a root run
-(see the [Operator guide](./operator-guide.md#fresh-clone-install) for why).
-
-The installer ends with an API-free health check and a table of which SIFT
+The installer ends with an API-free health check and a table of which external
 adapter binaries resolve on this host. You can re-run both anytime:
 
 ```bash
@@ -69,22 +33,25 @@ python3 scripts/check_sift_tools.py
 
 ## Step 3 — Authenticate
 
+Check the input locally before providing credentials.
+
 ```bash
-export ANTHROPIC_API_KEY='sk-...'
+python3 analyze.py --version
+python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Only live analysis needs this; the offline demo and the test suite run without
-it. Other credential options are in [Live mode](./live-mode.md).
+Expect version `3.0.0`. Set `ANTHROPIC_API_KEY` securely only when authorized
+to use the live API. Continue to [Step 6](#step-6--run-against-your-own-case)
+to investigate your collection. Steps 4 and 5 are optional offline checks.
 
 ## Step 4 — Run the bundled demo and a case
 
 ```bash
-# Offline demo — no credentials needed (full loop + audit chain + bypass test)
 bash examples/demo-run.sh
-
-# A real evaluation case (needs the auth from Step 3)
-python3 analyze.py --case self-evaluation/case-01
 ```
+
+For a separate live sample evaluation, see
+[Evaluate the sample cases](./QUICKSTART.md#evaluate-the-sample-cases).
 
 Offline-demo output ends with the architectural bypass proof:
 
@@ -96,7 +63,7 @@ Offline-demo output ends with the architectural bypass proof:
 The demo writes to `examples/out/demo/`; the committed reference run
 [`examples/out/ref-01/`](../examples/out/ref-01/) is left untouched. The full
 expected output and stills from a live run are in
-[Quick start](./QUICKSTART.md#a-test-mode-no-api-key).
+[Quick start](./QUICKSTART.md#offline-demo).
 
 ## Step 5 — Run the full test suite
 
@@ -110,36 +77,29 @@ makes the suite run from a bare checkout too.
 
 ## Step 6 — Run against your own case
 
-The incident host gets **nothing installed** — it runs the Velociraptor
-**offline collector** (one standalone binary, one execution) and produces an
-`evidence.zip` you copy back here. On this analysis server, convert it to an
-`evidence_root/` and analyse it with `analyze.py --evidence`:
+Start with a read-only directory of collected artifacts. The
+[operator guide](./operator-guide.md#real-world-investigations-your-own-evidence)
+covers optional archive and image conversion.
 
 ```bash
-# A) from a Velociraptor collection ZIP shipped from the incident host
-python3 -m dfir_collector_adapter --source zip \
-    --input evidence.zip --output ./case-001/evidence_root --case-id case-001
-
-# B) or from a forensic disk image (dead-disk, processed here — not on the host)
-python3 -m dfir_collector_adapter --source image \
-    --input /path/to/case.E01 --output ./case-001/evidence_root --case-id case-001
-
-# then analyse (real cases want more iterations than the bundled demos;
-# 25 is also analyze.py's default ceiling)
-python3 analyze.py --evidence ./case-001/evidence_root --case-id case-001 --max-iterations 25
+python3 analyze.py --evidence ./case-001/evidence_root --case-id case-001 --preflight
 ```
 
-The agent never writes to the evidence tree — that guarantee is architectural
-(every path goes through `_safe_resolve`, and there is no `write_file` /
-`mount` / `execute_shell` on the MCP wire), so a read-only mount is belt-and-
-braces rather than the thing the safety depends on. The collector commands to
-run on the incident host, the `manifest.json` chain-of-custody seed, and the
-`--context` lead option are explained in the
-[Operator guide](./operator-guide.md#real-world-investigations-your-own-evidence).
+Preflight is local. Before using the API, check that you may send the case
+context, filenames, tool results and proposed findings to Anthropic. Set
+`ANTHROPIC_API_KEY` securely, then select two different Anthropic models as
+described in the [quick start](./QUICKSTART.md).
+
+```bash
+python3 analyze.py --evidence ./case-001/evidence_root --case-id case-001 \
+    --live --model "$PRIMARY_MODEL" --review-model "$REVIEW_MODEL" \
+    --out /path/to/private-results
+```
 
 ## Step 7 — Look at what came out
 
-Each run writes a timestamped directory:
+For `--evidence`, see the [investigation output guide](./investigations.md).
+Each live sample evaluation writes a timestamped directory:
 
 ```
 out/<tier>/<case-id>/<timestamp>/
@@ -151,8 +111,7 @@ out/<tier>/<case-id>/<timestamp>/
 └── live_transcript.txt   the model's final narrative
 ```
 
-`<tier>` is `self-evaluation`, `external-evaluation`, or `custom` for
-`--evidence` runs. The SHA-256-chained `audit.jsonl` and the per-iteration
+`<tier>` is `self-evaluation` or `external-evaluation`. The SHA-256-chained `audit.jsonl` and the per-iteration
 `progress.jsonl` are written by the deterministic runner
 (`python3 -m dfir_agent --mode deterministic`, which is what the demo uses);
 how live calls are recorded is in [Live mode](./live-mode.md#outputs).
@@ -168,15 +127,15 @@ Tracing a finding back to the MCP call that produced it, and reviewing the
 `UNRESOLVED` contradictions, are covered in
 [Reading the output](./operator-guide.md#reading-the-output).
 
-## Common SIFT-specific gotchas
+## Troubleshooting the workstation
 
 | Symptom | Fix |
 |---|---|
 | `ImportError: dfir_mcp` | `export PYTHONPATH="$PWD/dfir_audit/src:$PWD/dfir_mcp/src:$PWD/dfir_agent/src:$PWD/dfir_corr/src"` — or re-run `bash scripts/install.sh` from the same shell (and venv) you run from |
-| Slow MFT correlation | SIFT VMs default to 4 GB RAM. Bump to 8 GB for >2M-row MFTs. |
+| Slow MFT correlation | If a VM with 4 GB of RAM is slow on an MFT with more than two million rows, try 8 GB. |
 | `PathTraversalAttempt` error | One of your tool args has a `..` or absolute path. Check the call inputs. |
 | Verify says `mismatch` | Audit log was edited. Re-run; never edit `audit.jsonl` by hand. |
-| A SIFT adapter raises `SiftToolNotFoundError` | The backing binary is not on `PATH`. Run `python3 scripts/check_sift_tools.py`; point the adapter at an existing binary with the matching `DFIR_*_BIN` variable (for example `DFIR_VOLATILITY3_BIN`, `DFIR_YARA_BIN`, `DFIR_MFTECMD_BIN`). |
+| An external adapter raises `SiftToolNotFoundError` | The backing binary is not on `PATH`. Run `python3 scripts/check_sift_tools.py`; point the adapter at an existing binary with the matching `DFIR_*_BIN` variable (for example `DFIR_VOLATILITY3_BIN`, `DFIR_YARA_BIN`, `DFIR_MFTECMD_BIN`). |
 
 More symptoms, one section each, are in [Troubleshooting](./troubleshooting.md).
 
@@ -184,6 +143,6 @@ More symptoms, one section each, are in [Troubleshooting](./troubleshooting.md).
 
 - [Operator guide](./operator-guide.md) — distro-agnostic version of this guide
 - [Quick start](./QUICKSTART.md) — the copy-paste path
-- [SIFT adapter layer](./sift-adapter-layer.md) — how the 25 adapters wrap the SIFT toolchain
+- [External tool adapters](./sift-adapter-layer.md) — how the adapters call forensic tools
 - [Platform support](./platform-support.md) — which functions apply to which evidence OS
 - [Architecture](./architecture.md)

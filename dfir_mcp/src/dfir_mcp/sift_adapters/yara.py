@@ -1,14 +1,13 @@
 """
 sift_adapters.yara — YARA scanner wrapper.
 
-YARA is the signature/IoC matching engine used by virtually every malware
-analysis tool and DFIR-grade rule corpus (DFIR Report, Mandiant, ESET, etc.).
+Use YARA to check a single file or directory against a supplied rule set.
 
 Tool: yara (C binary)
 Source: https://github.com/VirusTotal/yara
-On SIFT: pre-installed at /usr/bin/yara
+Example executable path: /usr/bin/yara
 
-What we expose:
+Registered tools:
     sift_yara_scan_file      Scan a single file
     sift_yara_scan_dir       Recursively scan a directory
 """
@@ -132,7 +131,7 @@ def sift_yara_scan_file(
             "fast_mode": {"type": "boolean", "default": True},
             "max_file_size": {
                 "type": "integer", "default": 50 * 1024 * 1024,
-                "description": "Skip files larger than this (bytes; default 50MB)",
+                "description": "Skip files larger than this (bytes; default 50 MiB)",
             },
         },
         "required": ["rules_path", "target_dir"],

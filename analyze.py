@@ -1,36 +1,8 @@
 #!/usr/bin/env python3
-"""
-analyze.py — the primary, user-facing Agentic-DFIR run command.
+"""Start with a local evidence check. Live review and sample runs are explicit.
 
-Despite the name it does double duty: it **evaluates** the bundled/known case
-studies (whose findings can be scored against each case's truth.json) AND
-**runs a real investigation** against your own evidence (`--evidence`, which has
-no ground truth). It is the same agent + engine either way; the name is a
-legacy of the project starting life as a case-study evaluation harness.
-
-    python3 analyze.py                                  # all bundled self-eval cases
-    python3 analyze.py --case self-evaluation/case-01   # a known case (scored vs truth.json)
-    python3 analyze.py --evidence ./evidence_root --case-id CASE-001   # your own real evidence
-    python3 analyze.py --model claude-sonnet-4-6
-
-This is **live mode only**: it drives the real Claude reasoning loop over the
-read-only MCP forensic tools, authenticating via the ANTHROPIC_API_KEY
-environment variable. If ANTHROPIC_API_KEY is not set it fails fast, before any
-expensive work, with an actionable message.
-
-It analyses a prepared evidence_root and does not fetch or build one. For the
-public external datasets (which ship as raw disk images), let the external
-evaluator do the one-shot download + verify + adapt:
-
-    python3 -m scripts.eval.external --case external-evaluation/case-01
-
-then analyze.py reads the evidence_root it produced. Cases are discovered
-dynamically from examples/case-studies/<tier>/case-*/. Each case is
-self-contained: README.md + truth.json + evidence_root/. Output per run:
-
-    out/<tier>/<case-id>/<timestamp>/
-        findings.json  report.json  summary.json
-        audit.jsonl    progress.jsonl   (+ live_* transcripts)
+Run python3 analyze.py --help for options and docs/investigations.md for
+the operator workflow. Bundled cases retain their original scoring layout.
 """
 from __future__ import annotations
 
@@ -43,11 +15,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+VERSION = "3.0.0"
 REPO = Path(__file__).resolve().parent
 CASE_ROOT = REPO / "examples" / "case-studies"
 TIERS = ("self-evaluation", "external-evaluation")
 
-# The single source of truth for the default model. Kept in sync with the
+# Default model. Kept in sync with the
 # dfir_agent default; override per run with --model or the DFIR_MODEL env var.
 DEFAULT_MODEL = "claude-haiku-4-5-20251001"
 
@@ -122,17 +95,6 @@ def _download_hint(case: Case) -> str:
 def _resolve_evidence(case: Case, *, allow_download: bool) -> int:
     """Validate a case is runnable. Returns 0 if ready, non-zero otherwise,
     printing fail-fast diagnostics with clear remediation."""
-    if case.tier == "custom":
-        # Real investigations: an arbitrary evidence_root, no ground truth.
-        if case.has_evidence:
-            return 0
-        print(f"Error: --evidence {case.evidence_root} does not exist or is "
-              f"empty.\nProduce it with the collector adapter first, e.g.:\n"
-              f"    python3 -m dfir_collector_adapter --source zip "
-              f"--input evidence.zip --output {case.evidence_root} "
-              f"--case-id {case.case_id}", file=sys.stderr)
-        return 3
-
     if not case.truth_path.is_file():
         print(f"Error: {case.ref} is missing truth.json at {case.truth_path}. "
               f"This is a configuration error.", file=sys.stderr)
@@ -167,10 +129,10 @@ def _run_download(case: Case) -> int:
     sys.path.insert(0, str(REPO / "scripts"))
     from eval.download import download as fetch  # noqa: WPS433
     print(f"[download] fetching {short} into {case.evidence_root.parent}/ ...")
-    print(f"[download] note: this downloads the RAW disk image only (large — "
-          f"this can take a while). It does not analyze. After it completes, "
-          f"adapt the image into an evidence_root, then re-run without "
-          f"--download:")
+    print("[download] note: this downloads the RAW disk image only (large — "
+          "this can take a while). It does not analyze. After it completes, "
+          "adapt the image into an evidence_root, then re-run without "
+          "--download:")
     print(f"    python3 -m dfir_collector_adapter --source image "
           f"--input <downloaded image> "
           f"--output {case.evidence_root} --case-id {case.case_id.upper()}")
@@ -213,8 +175,8 @@ def _rotate_out_dirs(case_out_root: Path, keep: int = 10) -> None:
         )
         for old in runs[:-keep] if len(runs) > keep else []:
             shutil.rmtree(old, ignore_errors=True)
-    except Exception:  # noqa: BLE001 — housekeeping must not break the run
-        pass
+    except OSError:
+        return
 
 
 def _evidence_tree(root: Path, limit: int = 200) -> str:
@@ -241,37 +203,10 @@ def _evidence_tree(root: Path, limit: int = 200) -> str:
     return out
 
 
-def _case_brief(case: Case, user_context: str | None = None) -> str:
-    """A neutral investigation directive plus an inventory of the collected
-    evidence — deliberately scenario-agnostic.
-
-    We do NOT inject the case's README scenario (that would teach the test).
-    What we DO provide is the list of evidence files present under the
-    evidence_root, because that is exactly what a real analyst receives: an
-    inventory of what was collected. It tells the model the platform and which
-    artifacts exist (so it reaches for parse_unified_log on a macOS tree
-    instead of blindly probing for Windows registry hives), without revealing
-    the incident or which artifact is malicious. The scenario is still
-    discovered from the data; only the 'what evidence exists' question is
-    answered up front. This keeps the comparison fair across cases — every
-    model gets the same inventory — while removing the blind-probing failure
-    that let platform-mismatched runs score zero.
-
-    ``user_context`` is the REAL-INVESTIGATION escape hatch. In a real IR you
-    are never handed evidence with zero context — there's an intake ticket
-    ('data exfil suspected around 2026-03-15, investigate'). When the caller
-    supplies that (via --context), it's prepended here as the reporting
-    analyst's initial lead. It is intentionally NOT used by the bundled
-    self/external benchmark runs (those measure cold-start capability); it's for
-    --evidence runs on real cases where withholding the lead would be artificial.
-    """
+def _case_brief(case: Case) -> str:
+    """Show the sample inventory without disclosing its scenario or expected findings."""
     tree = _evidence_tree(case.evidence_root)
-    lead = ""
-    if user_context and user_context.strip():
-        lead = ("Initial lead from the reporting analyst (treat as a starting "
-                "hypothesis to confirm or refute, not as ground truth):\n"
-                f"  {user_context.strip()}\n\n")
-    return (lead +
+    return (
             "You are investigating a security incident on this host. The "
             "following evidence has been collected and is available to your "
             "tools (paths are relative to the evidence root):\n\n"
@@ -281,8 +216,7 @@ def _case_brief(case: Case, user_context: str | None = None) -> str:
             "ATT&CK technique IDs. Report only what the evidence supports.")
 
 
-def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool,
-             user_context: str | None = None) -> int:
+def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool) -> int:
     rc = _resolve_evidence(case, allow_download=allow_download)
     if rc != 0:
         return rc
@@ -294,25 +228,11 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool,
         if p not in sys.path:
             sys.path.insert(0, p)
 
-    import getpass
-    import platform
-    import socket
-    host = socket.gethostname()
-    try:
-        user = getpass.getuser()
-    except Exception:
-        user = os.environ.get("USER", "?")
-    print(f"[analyze] host={user}@{host} "
-          f"os={platform.system()} {platform.release()} "
-          f"py={platform.python_version()}")
-    from dfir_agent.auth import resolve_auth_mode
-    _auth_mode = resolve_auth_mode(model)
-    print(f"[analyze] case={case.ref} model={model} · {_auth_mode}")
-    print(f"[analyze] evidence_root={case.evidence_root}")
+    print(f"[analyze] case={case.ref} model={model}")
 
-    brief = _case_brief(case, user_context)
+    brief = _case_brief(case)
 
-    def _one_run() -> "tuple[Path, int]":
+    def _one_run() -> tuple[Path, int]:
         out_dir = REPO / "out" / case.tier / case.case_id / _timestamp()
         # Housekeeping: rotate old runs for this case before adding a new one.
         _rotate_out_dirs(out_dir.parent, keep=10)
@@ -333,19 +253,11 @@ def run_case(case: Case, *, model: str, max_iter: int, allow_download: bool,
     def _findings_count(od: Path):
         try:
             return json.loads((od / "summary.json").read_text()).get("findings_count")
-        except Exception:
+        except (OSError, ValueError, AttributeError):
             return None
 
     out_dir, rc = _one_run()
-    # Non-determinism guard, applied HERE at the single real entry point so it
-    # covers BOTH real --evidence investigations AND every eval tier (the eval
-    # harness shells out to this exact command, so it inherits the guard for
-    # free — no duplicate retry logic lives in the harness). findings=0 means
-    # the agent analysed but emitted an empty report — never a correct result
-    # for a host under investigation, and with temperature pinned to 0 upstream
-    # it is an intermittent extraction miss, not variance. Re-run ONCE; whatever
-    # the retry yields — even 0 again — is final (a second zero is a real
-    # signal, so we never loop further).
+    # Sample evaluations only. Real investigations never retry an empty report.
     if _findings_count(out_dir) == 0:
         print("[analyze] findings=0 — non-determinism guard: 1 retry")
         out_dir, rc = _one_run()
@@ -367,69 +279,68 @@ def _normalize_outputs(case: Case, out_dir: Path, model: str) -> None:
         iters = data.get("iterations")
         (out_dir / "report.json").write_text(json.dumps(data, indent=2))
     (out_dir / "findings.json").write_text(json.dumps(findings, indent=2))
-    import getpass as _gp
-    import platform as _pl
-    import socket as _sk
-    try:
-        _user = _gp.getuser()
-    except Exception:
-        _user = os.environ.get("USER", "?")
     (out_dir / "summary.json").write_text(json.dumps({
         "case": case.ref,
         "model": model,
-        "host": f"{_user}@{_sk.gethostname()}",
-        "os": f"{_pl.system()} {_pl.release()}",
-        "python": _pl.python_version(),
-        "evidence_root": str(case.evidence_root),
+        "agent_version": VERSION,
         "findings_count": len(findings),
         "iterations": iters,
         "usage": usage,
-        "out_dir": str(out_dir),
     }, indent=2))
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="analyze.py",
+        description="Check your evidence locally. Use --live for model analysis.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Agentic-DFIR evaluation runner (live mode only).",
-        epilog="examples:\n"
-               "  python3 analyze.py\n"
-               "  python3 analyze.py --case self-evaluation/case-01\n"
-               "  python3 analyze.py --case external-evaluation/case-01 --download\n",
+        epilog="Examples:\n"
+               "  python3 analyze.py --evidence ./evidence --preflight\n"
+               "  python3 analyze.py --evidence ./evidence --live "
+               "--model PRIMARY --review-model REVIEWER\n"
+               "  python3 analyze.py --case self-evaluation/case-01\n",
     )
-    p.add_argument("--case", default=None,
-                   help="Case to run, e.g. self-evaluation/case-01. "
-                        "Omit to run all bundled self-evaluation cases.")
-    p.add_argument("--evidence", default=None, metavar="PATH",
-                   help="Real-investigation mode: analyse an arbitrary "
-                        "evidence_root directory (as produced by the collector "
-                        "adapter) instead of a bundled case. No ground truth "
-                        "needed; output goes to out/custom/<case-id>/.")
-    p.add_argument("--case-id", default=None,
-                   help="Label for --evidence runs (default: the evidence "
-                        "directory's parent name).")
+    p.add_argument("--version", action="version", version=f"Agentic-DFIR {VERSION}")
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--evidence", metavar="DIR", help="Prepared, read-only evidence directory.")
+    target.add_argument("--case", help="Run one sample evaluation (live mode only).")
+    target.add_argument("--all-samples", action="store_true",
+                        help="Run all available bundled samples using the API.")
+    target.add_argument("--list", action="store_true", help="List sample cases offline.")
+    p.add_argument("--case-id", help="Short investigation label, e.g. CASE-001.")
+    p.add_argument("--out", type=Path, metavar="DIR",
+                   help="Parent of new investigation runs (default: out/custom).")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true",
+                      help="Inspect inputs offline without writing results (default for --evidence).")
+    mode.add_argument("--live", action="store_true",
+                      help="Send the brief, inventory and tool results to the API. Charges may apply.")
+    review = p.add_mutually_exclusive_group()
+    review.add_argument("--review-model", help="Distinct Anthropic model ID for a fresh review session.")
+    review.add_argument("--single-model", action="store_true",
+                        help="Produce unreviewed candidates only.")
     p.add_argument("--model", default=os.environ.get("DFIR_MODEL", DEFAULT_MODEL),
                    help=f"Anthropic model id (default: {DEFAULT_MODEL}).")
     p.add_argument("--download", action="store_true",
                    help="Fetch the external dataset first if its evidence_root "
                         "is not present.")
     p.add_argument("--max-iterations", type=int, default=25,
-                   help="Safety ceiling on the agent's tool-call loop. You "
-                        "normally never set this — the agent stops on its own "
-                        "as soon as it has enough to report (simple cases finish "
-                        "in a handful of iterations), so the ceiling only caps "
-                        "runaway loops. Raised to 25 so the most complex cases "
-                        "have headroom; harmless for simple ones. (default: 25)")
-    p.add_argument("--context", default=None, metavar="TEXT",
-                   help="Real-investigation initial lead, e.g. 'data exfil "
-                        "suspected around 2026-03-15'. Prepended to the agent's "
-                        "brief as a starting hypothesis (not ground truth). "
-                        "Intended for --evidence runs; the bundled self/external "
-                        "benchmarks ignore it to measure cold-start capability.")
-    p.add_argument("--list", action="store_true",
-                   help="List discovered cases and exit (no API key required).")
+                   help="Maximum reasoning iterations per model (1 to 50).")
+    p.add_argument("--context", metavar="TEXT", help="Optional lead to check against your evidence.")
     return p
+
+
+def _investigate(args: argparse.Namespace) -> int:
+    for package in ("dfir_agent", "dfir_audit", "dfir_mcp", "dfir_corr"):
+        sys.path.insert(0, str(REPO / package / "src"))
+    from dfir_agent.investigation import investigate
+    return investigate(
+        evidence=Path(args.evidence), case_id=args.case_id,
+        output=args.out or REPO / "out" / "custom",
+        context=args.context, live=args.live, model=args.model,
+        review_model=args.review_model, single=args.single_model,
+        iterations=args.max_iterations,
+    )
 
 
 def _print_case_list() -> int:
@@ -445,40 +356,33 @@ def _print_case_list() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not 1 <= args.max_iterations <= 50:
+        parser.error("--max-iterations must be between 1 and 50")
+    if args.download and not args.case:
+        parser.error("--download requires a sample --case")
+    if args.evidence is not None:
+        if not args.evidence.strip():
+            parser.error("Specify a nonempty evidence directory")
+        return _investigate(args)
+    if any((args.preflight, args.live, args.single_model, args.review_model is not None,
+            args.case_id is not None, args.out is not None, args.context is not None)):
+        parser.error("Investigation options require --evidence DIR")
     if args.list:
         return _print_case_list()
+    if not (args.case or args.all_samples):
+        parser.print_help()
+        return 0
 
-    # --download is a pure fetch step (no LLM, no MCP, no analysis): when the
-    # user is only fetching, do not require a key. The key check still runs
-    # for any path that will actually invoke the agent.
-    download_only = bool(args.download and args.case and not args.evidence)
-
-    # Fail fast BEFORE any expensive work if no API key is present.
+    download_only = bool(args.download and args.case)
     if not download_only and not os.environ.get("ANTHROPIC_API_KEY"):
         print(NO_KEY_MESSAGE, file=sys.stderr)
         return 1
 
-    if args.evidence:
-        if args.case:
-            print("Error: --case and --evidence are mutually exclusive.",
-                  file=sys.stderr)
-            return 2
-        evidence_root = Path(args.evidence).expanduser().resolve()
-        case_id = args.case_id or evidence_root.parent.name or "investigation"
-        targets = [Case(
-            tier="custom",
-            case_id=case_id,
-            ref=f"custom/{case_id}",
-            path=evidence_root.parent,
-            truth_path=evidence_root.parent / "truth.json",  # optional, unused
-            evidence_root=evidence_root,
-        )]
-    elif args.case:
+    if args.case:
         targets = [get_case(args.case)]
     else:
-        # Default: every self-evaluation case that has bundled evidence.
         targets = [c for c in discover_cases()
                    if c.tier == "self-evaluation" and c.has_evidence]
         if not targets:
@@ -506,8 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             rc_total |= run_case(case, model=args.model,
                                  max_iter=args.max_iterations,
-                                 allow_download=args.download,
-                                 user_context=args.context)
+                                 allow_download=args.download)
     return rc_total
 
 

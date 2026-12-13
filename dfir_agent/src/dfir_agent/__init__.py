@@ -1,21 +1,9 @@
-"""
-dfir-agent — Iteration controller with senior-analyst loop and self-correction.
+"""Agent controller and command-line entry points.
 
-This is the wrapper that sits between Claude Code and dfir-mcp. It:
-
-1. Loads the senior-analyst playbook YAML
-2. Runs phases in the order the playbook specifies
-3. Writes progress.jsonl after every iteration (hypothesis, confidence, gaps)
-4. Triggers self-challenge every N iterations
-5. Respects --max-iterations hard cap
-6. Emits a structured closeout report
-
-The agent runs in two modes:
-
-- `live`: talks to Claude Code via the MCP stdio server. Requires network.
-- `deterministic`: a scripted analyst that calls dfir_mcp functions directly
-  and exercises the self-correction path. This mode is what the accuracy
-  report runs against — reproducible, offline, no API calls.
+For a prepared directory, analyze.py routes to investigation.py. Live
+investigations use a separate tool session for each role. The lower-level
+module CLI retains the scripted analyst and the single live loop for
+sample evaluation and transport checks.
 """
 from __future__ import annotations
 
@@ -29,6 +17,8 @@ from pathlib import Path
 
 from dfir_audit import AuditLogger
 from dfir_mcp import call_tool
+
+__version__ = "3.0.0"
 
 
 # =============================================================================
@@ -313,6 +303,7 @@ def _now() -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dfir-agent",
                                  description="Agentic-DFIR autonomous DFIR agent")
+    ap.add_argument("--version", action="version", version=f"Agentic-DFIR {__version__}")
     ap.add_argument("--case", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--max-iterations", type=int, default=10)

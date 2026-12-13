@@ -5,7 +5,7 @@
 #
 #    - Mandiant M-Trends 2026 (500K hrs of IR engagements, 2025 data)
 #    - Mandiant Targeted Attack Lifecycle (8-phase model)
-#    - SANS PICERL (Preparation / Identification / Containment /
+#    - PICERL (Preparation / Identification / Containment /
 #      Eradication / Recovery / Lessons learned)
 #    - Lockheed Martin Cyber Kill Chain (7 phases)
 #    - David Bianco — Pyramid of Pain + Hunting Maturity Model
@@ -162,7 +162,7 @@ sequence:
     pyramid_layer: foundation
     rationale: |
       A timeline is the analyst's map. No hypothesis before the map
-      is dense enough to test. Senior analysts (Rob Lee SANS FOR508,
+      is dense enough to test. Senior analysts (Rob Lee FOR508,
       Hal Pomeranz) build timelines from $MFT + Prefetch + AmCache +
       EVTX *before* committing to a kill-chain narrative.
 
@@ -829,17 +829,9 @@ operator_notes: |
      is what gets analysts fired. Diamond Model with 4 corners or no
      attribution claim.
 
-  6. Findings cite audit_ids. Always. The serializer will refuse to
-     emit any finding without one — that's not a guideline, that's
-     architecture.
+  6. Cite the audit entries that support each finding. Review the
+     supporting evidence before accepting a conclusion.
 
-  Forking this playbook for your case class:
-    1. Copy this file to dfir_playbook/<your-name>-v1.yaml
-    2. Update target_case_classes
-    3. Tune next_call_decisions for your priorities
-    4. Add contradiction_triggers specific to your environment
-    5. Run with --playbook <your-name>-v1.yaml
-
-  The architectural guarantees (read-only, audit chain, contradiction
-  enforcement) apply to every playbook. You cannot loosen them by
-  forking.
+  This file documents an earlier sample playbook. The sample evaluation
+  agent selects the latest senior-analyst playbook. For a prepared evidence
+  directory, the investigation workflow reads investigation.yaml.

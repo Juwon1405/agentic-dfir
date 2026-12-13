@@ -32,7 +32,7 @@ jobs:
           # Install dfir_corr (correlation engine extracted in v0.7.1)
           python3 -m pip install -e ./dfir_corr/
           # pytest for the dfir_corr engine test suite
-          python3 -m pip install pytest
+          python3 -m pip install pytest "requests>=2.25.0" "anthropic>=0.40.0" "jsonschema>=4.18" "PyYAML>=6"
 
       - name: Audit chain tests
         env:
@@ -49,7 +49,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/dfir_audit/src:${{ github.workspace }}/dfir_mcp/src
         run: python3 tests/test_mcp_bypass.py
 
-      - name: SIFT adapter tests (v0.5)
+      - name: external adapter tests (v0.5)
         env:
           PYTHONPATH: ${{ github.workspace }}/dfir_audit/src:${{ github.workspace }}/dfir_mcp/src
         run: python3 tests/test_sift_adapters.py
@@ -100,6 +100,9 @@ jobs:
             tests/test_live_findings_extraction.py \
             tests/test_download.py \
             tests/test_eval_layout.py \
+            tests/test_investigation_cli.py \
+            tests/test_investigation_review.py \
+            tests/test_parse_jsonl_events.py \
             tests/test_docs_consistency.py
 
       - name: Live MCP smoke (stdio subprocess via mcp SDK — isolated step)
@@ -109,12 +112,14 @@ jobs:
         # launches a real stdio subprocess.
         env:
           PYTHONPATH: ${{ github.workspace }}/dfir_audit/src:${{ github.workspace }}/dfir_mcp/src:${{ github.workspace }}/dfir_agent/src:${{ github.workspace }}/dfir_corr/src
-        run: python3 -m pytest tests/test_live_mcp.py -v
+        run: |
+          python3 scripts/generate_mcp_reference.py --check
+          python3 -m pytest tests/test_live_mcp.py tests/test_mcp_inventory.py tests/test_mcp_protocol.py tests/test_sift_dispatch.py -v
 
       - name: Demo run (offline native tools)
         run: bash examples/demo-run.sh
 
-      - name: SIFT adapter demo (graceful no-binary path)
+      - name: external adapter demo (graceful no-binary path)
         run: bash examples/sift-adapter-demo.sh
 
       - name: Accuracy measurement (canonical bundled evidence)
@@ -256,12 +261,12 @@ jobs:
           # where the full canonical name set is verified.
           assert len(tools) > 0, "no tools registered"
           assert len(native) > 0, "no native tools"
-          assert len(sift) > 0, "no SIFT adapter tools"
+          assert len(sift) > 0, "no external adapter tools"
           assert len(native) + len(sift) == len(tools), "native+sift != total"
           # No 'execute_shell' / 'write_file' / 'eval' / 'mount' on the wire
           names = {t['name'] for t in tools}
           forbidden = {'execute_shell', 'write_file', 'eval', 'mount', 'rm', 'system'}
           leaked = names & forbidden
           assert not leaked, f"forbidden tools on MCP surface: {leaked}"
-          print(f"\u2713 packaging surface verified — {len(tools)} tools ({len(native)} native + {len(sift)} SIFT)")
+          print(f"\u2713 packaging surface verified — {len(tools)} tools ({len(native)} native + {len(sift)} external)")
           PY

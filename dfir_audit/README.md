@@ -1,26 +1,21 @@
 # dfir-audit
 
-`dfir-audit` is the append-only, tamper-evident JSONL log that records every MCP call the agent makes — inputs, output digest, `audit_id`, timestamp and a SHA-256 hash chain — so a human reviewer can replay the agent's reasoning end-to-end. This page explains why the chain exists, the Python API and entry format, the integrity properties, the `verify` / `lookup` / `trace` / `summary` CLI, and what chain integrity does and does not prove.
+`dfir-audit` records tool calls in a JSON Lines file. Each entry links to the
+previous entry by its SHA-256 hash. The log contains the tool name, arguments
+and a digest of the output. Store the log privately because arguments can
+include paths and event data.
 
-## Why this exists
+## How to review a call
 
-Forensic findings have a chain-of-custody requirement that ordinary software doesn't. If the agent claims "USB Kingston DataTraveler was inserted at 14:22:18 UTC", a reviewer must be able to verify, after the fact:
+In an investigation, use the citation's `call` to locate the entry in the
+role's `calls.jsonl`. Use its `audit_id` to find the matching entry in that
+role's `audit.jsonl`. Compare the claim with the original source. An external
+adapter call records the MCP arguments. For the exact subprocess invocation,
+check the adapter's own records when available.
 
-1. The agent actually saw that artifact (audit recorded the read)
-2. The artifact has not been edited between the agent's read and the reviewer's verification (hash anchored)
-3. No log entry has been silently inserted, deleted, or reordered (chain unbroken)
-
-A simple append-only log gives you (1). A SHA-256 chain — where each entry's hash includes the previous entry's hash — gives you (2) and (3) for free. Tampering with any entry breaks the chain at that point and every subsequent point.
-
-### Why append-only matters
-
-Every finding in the final report carries an `audit_id`. That ID resolves — in three commands at most — to:
-
-1. The MCP call that produced the evidence (`lookup`)
-2. The exact tool and validated inputs that were run (the entry's `tool_name` and `inputs`; for SIFT adapters the wrapped command)
-3. The digest of the raw tool output, byte-identical when replayed against the same evidence
-
-If the audit log were rewritable, the trace would be untrustworthy. It is not.
+Store a trusted digest of the completed log separately. A valid chain alone
+cannot rule out replacing the entire log, removing the last entries or
+changing the evidence files.
 
 ## API
 
@@ -31,7 +26,7 @@ logger = AuditLogger("audit/CASE-001.jsonl", run_id="run-abc")   # run_id defaul
 audit_id = logger.log(
     tool_name="get_amcache",
     inputs={"hive_path": "disk/Windows/AppCompat/Programs/Amcache.hve"},
-    output={"items": [...]},
+    output={"items": []},
     iteration=1,
     token_count_in=15,
     token_count_out=500,
@@ -41,7 +36,10 @@ audit_id = logger.log(
 ok, message = AuditLogger.verify("audit/CASE-001.jsonl")           # static; walks the whole chain
 ```
 
-`log()` returns the entry's `audit_id`. The package exports `AuditLogger`, the `AuditEntry` dataclass and `GENESIS_PREV_HASH` (64 zeros). Opening an existing file resumes the chain: the constructor reads the last complete line and continues from its `entry_hash`, so a run that is interrupted and restarted keeps one unbroken chain.
+`log()` returns the entry's `audit_id`. The package exports `AuditLogger`,
+the `AuditEntry` dataclass and `GENESIS_PREV_HASH` (64 zeros). Verify an
+existing log before resuming. The constructor reads the tail to continue
+the chain.
 
 ## Entry schema
 
@@ -70,13 +68,16 @@ Each `log()` call writes one JSON line. This is the first entry of the committed
 | `entry_hash` | hex SHA-256 | Hash of *this* entry's canonical body, which includes `prev_hash`. |
 | `iteration` | int | Loop iteration counter. |
 | `tool_name` | str | The MCP function called. |
-| `inputs` | dict | Validated inputs as passed in. |
-| `output_digest` | `sha256:` + hex | Digest of the canonical JSON of the output (the full output is not stored — too big). |
+| `inputs` | dict | Arguments supplied by the caller. |
+| `output_digest` | `sha256:` + hex | Digest of the serialized tool result. |
 | `finding_ids` | list[str] | Findings this call produced (empty if none). |
 | `ts` | ISO-8601, millisecond precision, UTC | Wall-clock timestamp. |
 | `token_count_in`, `token_count_out` | int | LLM token accounting (deterministic mode uses synthetic counts). |
 
-Output is referenced by SHA-256 digest only — the output JSON itself is *not* persisted in the chain file. This keeps the file small enough to read and verify in one pass. To re-derive the output, replay the same `tool_name` + `inputs` against the same evidence; the digest will match if the evidence and the function are deterministic. (Live mode keeps its own per-call record in `live_tool_calls.jsonl` under the `--out` directory; the deterministic run keeps only the digest.)
+To compare a saved result with its digest, serialize it with
+`json.dumps(output, sort_keys=True, default=str).encode()`, hash those
+bytes with SHA-256 and prefix the hexadecimal digest with `sha256:`.
+Keep full outputs separately when you need them for review.
 
 ## Integrity
 
@@ -107,7 +108,9 @@ line 12: prev_hash mismatch (expected 4f7a9c1b3e..., got 0c2e7d91aa...)
 
 A path that does not exist reports `audit log not found: <path>` and also exits 1.
 
-The verifier walks the chain forward, re-hashes each entry from its raw fields, and checks that `entry_hash` matches and that `prev_hash` matches the previous `entry_hash`. Any tamper — payload change, deletion, reorder — breaks the walk at the first affected line, and the command exits 1. `python3 -m dfir_audit.verify <audit.jsonl>` is an equivalent single-purpose entry point.
+The verifier recomputes each entry hash and checks its link to the previous
+entry. A mismatch stops the check and returns exit code 1.
+`python3 -m dfir_audit.verify <audit.jsonl>` performs the same check.
 
 ## CLI
 
@@ -122,13 +125,17 @@ python -m dfir_audit summary <audit.jsonl>
 
 ## Tracing a finding back to evidence
 
-When the agent emits a finding like `F-013`, the report cites the `audit_id`s of the supporting MCP calls, and those entries carry `F-013` in their `finding_ids`. To trace:
+Use `trace` for a run that populated `finding_ids`, such as the committed
+reference example. For dual-model investigations, look up the `audit_id`
+from each citation in its own role directory.
 
 ```bash
 python3 -m dfir_audit trace examples/out/ref-01/audit.jsonl F-013
 ```
 
-`trace` walks the file and emits every entry that references the finding, as one JSON object: `finding_id`, `entry_count` and `entries` (each with its `tool_name`, `inputs`, `output_digest`, `iteration` and hashes). For `F-013` in the reference run that is the two `analyze_usb_history` calls — the first that surfaced the contradiction and the widened re-run that resolved it — which is how a reviewer gets from a claim in the report to the artifact reads behind it. This is the "three clicks from finding to raw evidence" path.
+`trace` returns a JSON object with `finding_id`, `entry_count` and `entries`.
+The reference example associates `F-013` with two `analyze_usb_history`
+calls. Inspect their inputs and output digests separately.
 
 ## What chain integrity does *not* prove
 
@@ -136,7 +143,8 @@ python3 -m dfir_audit trace examples/out/ref-01/audit.jsonl F-013
 - That the outputs were not selectively emitted by a buggy or malicious tool implementation.
 - That the playbook the agent loaded was the playbook the operator thought they were running.
 
-The audit chain is a *transcript integrity* tool, not a *reasoning correctness* tool. See [Threat model](../docs/threat-model.md) for the full scope.
+Verify the cited artifacts and the reasoning behind each claim independently.
+See the [threat model](../docs/threat-model.md) for the full scope.
 
 ## Files
 
@@ -159,6 +167,6 @@ Implemented — append-only writer, chain verifier and finding tracer. The integ
 
 - [Architecture — Why SHA-256 chained audit](../docs/architecture.md#why-sha-256-chained-audit) — why chained, why SHA-256
 - [Threat model — What the audit chain proves](../docs/threat-model.md#what-the-audit-chain-proves)
-- [dfir-agent](../dfir_agent/README.md) — the `_call` primitive that writes every entry
+- [dfir-agent](../dfir_agent/README.md) — investigation and demo workflows
 - [Operator guide — Verifying the audit chain](../docs/operator-guide.md#verifying-the-audit-chain)
 - [`tests/test_audit_chain.py`](../tests/test_audit_chain.py) — integrity tests

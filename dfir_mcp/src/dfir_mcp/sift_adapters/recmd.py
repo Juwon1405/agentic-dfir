@@ -1,15 +1,13 @@
 """
 sift_adapters.recmd — Eric Zimmerman RECmd wrapper.
 
-RECmd parses Windows Registry hives (NTUSER.DAT, SYSTEM, SOFTWARE, SAM,
-SECURITY, USRCLASS.DAT) using a built-in plugin/batch-file system that
-includes high-yield ASEP enumerators out of the box.
+RECmd reads Windows Registry hives and supports batch queries.
 
 Tool: RECmd (.NET 6 cross-platform)
 Source: https://github.com/EricZimmerman/RECmd
-On SIFT: bundled in /opt/EricZimmermanTools/
+Example tool directory: /opt/EricZimmermanTools/
 
-What we expose:
+Registered tools:
     sift_recmd_run_batch       Run a built-in or custom batch (e.g. ASEPs.reb)
     sift_recmd_query_key       Query a specific registry path
 """

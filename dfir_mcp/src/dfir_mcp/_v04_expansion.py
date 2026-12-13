@@ -12,7 +12,7 @@ at module load time.
 
 References (all open / public):
   • Red Hat Enterprise Linux Security Guide, ch. 7 (auditd)
-  • SANS FOR577 — Linux Incident Response & Threat Hunting
+  • FOR577 — Linux Incident Response & Threat Hunting
   • systemd.journal-fields(7), freedesktop.org Journal Export Format
   • Apple Developer Library — Daemons and Services Programming Guide
   • Patrick Wardle — "The Art of Mac Malware" (corpus of LaunchAgent/Daemon TTPs)
@@ -48,7 +48,7 @@ _SYSCALL_NAMES = {
     description=(
         "Parse Linux auditd kernel-level audit logs (/var/log/audit/audit.log). "
         "Filters by syscall, key, or executable. References: Red Hat RHEL Security "
-        "Guide ch.7 (auditd), SANS FOR577 'Linux Incident Response & Threat Hunting', "
+        "Guide ch.7 (auditd), FOR577 'Linux Incident Response & Threat Hunting', "
         "auditd(8). MITRE ATT&CK: T1059.004, T1547, T1548."
     ),
     schema={"type": "object", "properties": {
@@ -263,7 +263,7 @@ _SUSPICIOUS_PATTERNS = [
     description=(
         "Parse bash/zsh history file (~/.bash_history, ~/.zsh_history). Surfaces "
         "attacker-pattern hits: encoded payloads, reverse shells, SSH key insertion, "
-        "history clearing. Reference: SANS FOR577, MITRE ATT&CK T1059.004 Unix Shell, "
+        "history clearing. Reference: FOR577, MITRE ATT&CK T1059.004 Unix Shell, "
         "T1070.003 (Clear Command History), T1098.004 (SSH Authorized Keys)."
     ),
     schema={"type": "object", "properties": {

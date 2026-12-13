@@ -1,6 +1,27 @@
 # dfir-playbook
 
-`dfir-playbook` holds the agent's playbooks: YAML files that encode "what should a senior analyst look at next, given the current state of the case?" — sequencing rules that are operator-tunable and live outside the model prompt, without writing imperative Python. This page describes the three bundled playbooks, what v3 adds on top of v2, the methodology each phase is grounded in, the schema of `senior-analyst-v3.yaml`, what the runtime actually consumes from it, and how to fork one for your own case class. The architecture-first guarantees apply equally to every playbook — forking cannot loosen the read-only MCP boundary, the audit chain, or contradiction enforcement.
+For `analyze.py --evidence DIR --live`, the controller reads
+[`investigation.yaml`](./investigation.yaml). It combines the shared rules
+with one role at a time.
+
+| Section | Responsibility |
+|---|---|
+| `common` | Treat tool output as untrusted, check time coverage, and cite excerpts from the current session. |
+| `analyst` | Test the lead, consider alternatives, and propose findings with evidence summaries. |
+| `reviewer` | Examine the artifacts again and explain whether each cited claim has support, conflicts with the evidence, or lacks enough evidence. |
+
+Both roles use their own JSON Lines preview for a targeted Sigma check.
+The controller sets `include_event` to `false` for these calls. Each role
+checks the original event and looks for another artifact. A repeated rule
+match on one event adds no new source of evidence.
+
+The [review code](../dfir_agent/src/dfir_agent/review.py) checks model
+output, call references and quotes. Keep the YAML output examples in sync
+with those checks. See [Investigations](../docs/investigations.md) for the
+case workflow.
+
+The remaining sections describe the senior-analyst series used for sample
+evaluation and the lower-level live CLI.
 
 ## Why YAML, not Python
 
@@ -8,21 +29,21 @@ The whole point of `architecture-first, not prompt-first` is that *operator-tuna
 
 A Python playbook would couple the rules to the agent's release cycle. A YAML playbook is data: an analyst can fork the playbook, tune for their specific case class (web-app breach vs insider threat vs ransomware), and commit it to their own runbook repo.
 
-## Bundled playbooks
+## Playbooks for sample evaluation
 
-| Playbook | Lines | Phases | Case classes | Routing rules | Recommended for |
-|---|---:|---:|---:|---:|---|
-| `senior-analyst-v1.yaml` | 133 | 6 | 3 | — | Quick demos, simple scenarios, tutorials |
-| `senior-analyst-v2.yaml` | 845 | 10 | 10 | 25 | Methodology baseline (Mandiant + Bianco + Diamond) |
-| **`senior-analyst-v3.yaml`** | **1238** | **10** | **10** | **24** | **Default. Industrialized — adds ADS + MaGMa + TaHiTI + HMM** |
+| Playbook | Phases | Use |
+|---|---:|---|
+| `senior-analyst-v1.yaml` | 6 | Introductory exercises |
+| `senior-analyst-v2.yaml` | 10 | Methodology baseline |
+| `senior-analyst-v3.yaml` | 10 | Default for sample evaluation. The anomaly phase links JSONL previews to targeted Sigma checks. |
 
-In v3 each `target_case_classes` entry is an object `{id, magma_l2}` that maps the case class to one of the MaGMa L2 attack patterns `AP-001`–`AP-008`; v2 lists bare ids. **v3 is the default for any new case.** v2 is retained as the methodology baseline (no v3 industrialization scaffolds) so pre-industrialization runs remain reproducible. v1 is kept for backward compatibility and tutorials; its six phases (`volatile_first`, `timeline_reconstruction`, `anomaly_surfacing`, `hypothesis_formation`, `cross_source_validation`, `structured_report`) target three case classes (`insider_threat_unauthorized_access`, `remote_hands_ip_kvm`, `living_off_the_land_execution`) and it carries `self_challenge`, `termination` and `evidence_integrity` blocks that later versions fold into `stop_conditions` and the MCP boundary. The deterministic agent's `progress.jsonl` snapshots use v1's phase names.
+In v3 each `target_case_classes` entry is an object `{id, magma_l2}` that maps the case class to one of the MaGMa L2 attack patterns `AP-001`–`AP-008`; v2 lists bare ids. **v3 is the default in the senior-analyst series.** v2 is retained as the methodology baseline (no v3 industrialization scaffolds) so pre-industrialization runs remain reproducible. v1 is kept for backward compatibility and tutorials; its six phases (`volatile_first`, `timeline_reconstruction`, `anomaly_surfacing`, `hypothesis_formation`, `cross_source_validation`, `structured_report`) target three case classes (`insider_threat_unauthorized_access`, `remote_hands_ip_kvm`, `living_off_the_land_execution`) and it carries `self_challenge`, `termination` and `evidence_integrity` blocks that later versions fold into `stop_conditions` and the MCP boundary. The deterministic agent's `progress.jsonl` snapshots use v1's phase names.
 
 ## senior-analyst-v3 — industrialization release (default)
 
 v3 is the **industrialization release**. v2 encoded a senior analyst's *reasoning*. v3 encodes a *mature SOC's operating model* around that reasoning **as YAML data**, so it is inspectable, forkable, and citable. Four new framework blocks layer on top of v2.
 
-> **Honest framing.** The four framework blocks below ship in v3 as **structured YAML data**. They define the contract a mature-SOC implementation should satisfy. Their **runtime activation** in `dfir_agent` and `dfir_corr` is deferred (written up in [issue #44](https://github.com/Juwon1405/agentic-dfir/issues/44), closed as not planned) — activating any of them at runtime would shift the baseline measured by `scripts/eval/self.py` and `scripts/eval/external.py`. What the agent executes today is described under [How the playbook gets executed](#how-the-playbook-gets-executed).
+> **Honest framing.** The four framework blocks below ship in v3 as **structured YAML data**. They describe how a team can organize detection and review. Their **runtime activation** in `dfir_agent` and `dfir_corr` is deferred (written up in [issue #44](https://github.com/Juwon1405/agentic-dfir/issues/44), closed as not planned) — activating any of them at runtime would shift the baseline measured by `scripts/eval/self.py` and `scripts/eval/external.py`. What the agent executes today is described under [How the playbook gets executed](#how-the-playbook-gets-executed).
 
 ### 1. Palantir ADS template
 
@@ -44,7 +65,7 @@ Encoded as `ads_template`. Every detection gets a 9-section documentation contra
 
 ### 2. MaGMa Use Case Framework
 
-FI-ISAC NL · [Rob van Os (SOC-CMM author)](https://www.soc-cmm.com/) · [full paper](https://www.betaalvereniging.nl/wp-content/uploads/FI-ISAC-Use-Case-Framework-Full-Documentation.pdf)
+FI-ISAC NL / [Rob van Os (SOC-CMM author)](https://www.soc-cmm.com/) / [full paper](https://www.betaalvereniging.nl/wp-content/uploads/FI-ISAC-Use-Case-Framework-Full-Documentation.pdf)
 
 Encoded as `magma_ucf`. Three-tier traceability:
 
@@ -68,7 +89,7 @@ A sixth stop condition, `hunt_mode_active AND H3_finalize_complete → emit_with
 
 ### 4. Bianco Hunting Maturity Model
 
-[David Bianco · sans.org](https://www.sans.org/tools/hunting-maturity-model)
+[David Bianco, Hunting Maturity Model](https://www.sans.org/tools/hunting-maturity-model)
 
 Encoded as `hunting_maturity_model`. Five `levels`, each with its data-source expectation and hypothesis source:
 
@@ -97,13 +118,13 @@ Encoded as `hunting_maturity_model`. Five `levels`, each with its data-source ex
 
 This section documents the **methodological foundation** that v2 first encoded and that v3 inherits unchanged. v3's industrialization scaffolds sit *on top of* this lineage. Operators forking v3 should read this section to understand *why* each phase, decision rule, and contradiction trigger is shaped the way it is.
 
-v2 (created 2026-04-30, 845 lines) synthesizes every authoritative source on modern DFIR practice into a single executable playbook. It is, in effect, an audit-chained encoding of how a senior analyst with 10+ years of frontline IR experience would approach a case. `methodology_lineage` lists 7 entries in v2 (`mandiant_targeted_attack_lifecycle`, `lockheed_kill_chain`, `sans_picerl`, `mitre_attack_v16`, `bianco_pyramid_of_pain`, `diamond_model`, `f3ead`) and 13 in v3, which adds `palantir_ads_framework`, `magma_ucf`, `tahiti_threat_hunting`, `soc_cmm`, `bianco_hunting_maturity_model` and `mitre_11_strategies_world_class_soc`.
+The v2 playbook organizes the analysis around published investigation methods. `methodology_lineage` lists 7 entries in v2 (`mandiant_targeted_attack_lifecycle`, `lockheed_kill_chain`, `sans_picerl`, `mitre_attack_v16`, `bianco_pyramid_of_pain`, `diamond_model`, `f3ead`) and 13 in v3, which adds `palantir_ads_framework`, `magma_ucf`, `tahiti_threat_hunting`, `soc_cmm`, `bianco_hunting_maturity_model` and `mitre_11_strategies_world_class_soc`.
 
 ### Primary frameworks
 
 - **Mandiant M-Trends 2026** — 500K hours of 2025 IR engagements; informs the `posture` block (14-day median dwell time, 22-second hand-off, 32% exploit / 11% vishing / 10% IAB initial-access priors, "recovery denial" ransomware trend)
 - **Mandiant Targeted Attack Lifecycle** — 8-phase model from Initial Recon to Complete Mission
-- **SANS PICERL** — Preparation / Identification / Containment / Eradication / Recovery / Lessons learned
+- **PICERL** — Preparation / Identification / Containment / Eradication / Recovery / Lessons learned
 - **Lockheed Martin Cyber Kill Chain** — Hutchins, Cloppert & Amin 2011, *Intelligence-Driven Computer Network Defense*; 7-phase intelligence-driven defense
 - **David Bianco** — [Pyramid of Pain](https://www.sans.org/tools/the-pyramid-of-pain) (TTPs over IOCs) + [Hunting Maturity Model](https://www.sans.org/tools/hunting-maturity-model) + hypothesis-driven hunting
 - **Diamond Model of Intrusion Analysis** — Caltagirone, Pendergast, Betz 2013 (adversary / capability / infrastructure / victim)
@@ -167,7 +188,7 @@ Some phases carry a phase-specific block on top of these keys. P1 carries `bianc
 
 ## Anatomy of `senior-analyst-v3.yaml`
 
-`senior-analyst-v3.yaml` is the canonical and default playbook. Below is its top-level shape — the v2 carry-over keys (`target_case_classes`, `posture`, `sequence`, `next_call_decisions`, `contradiction_triggers`, `stop_conditions`, `references`, `operator_notes`) plus four new top-level keys for the v3 industrialization frameworks and a `classification_guidance` block. Counts are read from the file in the current tree.
+`senior-analyst-v3.yaml` is the default for sample evaluation. Below is its top-level shape — the v2 carry-over keys (`target_case_classes`, `posture`, `sequence`, `next_call_decisions`, `contradiction_triggers`, `stop_conditions`, `references`, `operator_notes`) plus four new top-level keys for the v3 industrialization frameworks and a `classification_guidance` block. Counts are read from the file in the current tree.
 
 ```yaml
 version: 3
@@ -313,9 +334,10 @@ The agent will follow your sequencing while the architectural guarantees (read-o
 ```
 dfir_playbook/
 ├── README.md
-├── senior-analyst-v1.yaml      # 133 lines, 6 phases, 3 case classes (legacy; its volatile-first phase calls the SIFT Volatility 3 adapters)
-├── senior-analyst-v2.yaml      # 845 lines, 10 phases (methodology baseline; retained for reproducibility)
-└── senior-analyst-v3.yaml      # 1238 lines, 10 phases + 4 framework blocks (default)
+├── investigation.yaml          # Analyst and reviewer roles for prepared evidence
+├── senior-analyst-v1.yaml      # Introductory sample
+├── senior-analyst-v2.yaml      # Methodology baseline
+└── senior-analyst-v3.yaml      # Default for sample evaluation
 ```
 
 `dfir_playbook` is YAML data, never imported as a Python package — there is no `src/` and nothing to install.

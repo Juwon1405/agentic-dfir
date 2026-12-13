@@ -1,34 +1,27 @@
 #!/usr/bin/env python3
 """
-score.py — score a analyze findings.json against a case's
-truth.json, for any self-evaluation case (not just case-01).
+score.py — compare sample findings.json against known answers in truth.json.
 
-analyze.py produces findings.json but does not score it. scripts/eval/demo.py
-scores, but only the bundled case-01 with its hardcoded harness. This fills the
-gap: a model-agnostic, case-agnostic scorer so the same comparison table can be
-built across every case and every model.
+The sample evaluators use this script for both bundled and external cases.
+An evidence investigation does not require a truth file.
 
-How scoring works
-------------------
-Ground-truth findings (truth.json: ground_truth_findings[]) and the model's
-findings (findings.json) are matched on **MITRE ATT&CK technique overlap**.
-Titles are free text and vary run to run; ATT&CK technique IDs are a controlled
-vocabulary both sides use, so they are the stable join key.
-
-A ground-truth finding counts as DETECTED when at least one model finding shares
-one of its ATT&CK techniques (sub-technique 'T1059.001' also matches the parent
-'T1059', and vice-versa, so granularity differences don't cause misses).
+Scoring
+-------
+The directly_detectable_v053 flag selects scorable ground truth when set to
+true, false or partial. Otherwise a technique ID makes an item scorable.
+The scorer matches overlapping ATT&CK techniques, including parent IDs.
+For scorable items without a technique, it checks keywords from the claim.
 
 Metrics
 -------
-  recall                 = detected_gt / total_gt
-  gt_total               = number of ground-truth findings
-  gt_detected            = ground-truth findings with >=1 technique match
-  model_findings         = number of findings the model reported
-  unmatched_model        = model findings sharing no technique with any GT
-                           (a rough over-reporting signal, NOT proof of a false
-                           positive — the synthetic cases are not exhaustively
-                           labelled, so treat this as informational)
+  gt_total          All ground-truth items.
+  gt_scorable       Items eligible for scoring.
+  gt_detected       Scorable items with a match.
+  recall            gt_detected / gt_scorable, or null if none are scorable.
+  recall_over_all   gt_detected / gt_total, or null for an empty truth set.
+  model_findings    Items reported by the model.
+  unmatched_model   Model findings without a match. Incomplete labels can
+                    leave a valid finding unmatched.
 
 Usage
 -----
@@ -197,10 +190,7 @@ def score(findings_path: Path, truth_path: Path) -> dict:
         "gt_total": gt_total,
         "gt_scorable": scorable,
         "gt_detected": detected,
-        # recall is over the SCORABLE ground truth (findings that carry an
-        # ATT&CK technique). Findings with no technique (investigative
-        # conclusions, audit-chain notes) can't be matched by technique overlap
-        # and are excluded from the denominator rather than counted as misses.
+        # The scorable subset includes flagged claims without ATT&CK IDs.
         "recall": round(detected / scorable, 4) if scorable else None,
         "recall_over_all": round(detected / gt_total, 4) if gt_total else None,
         "model_findings": len(model),
@@ -213,7 +203,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--findings", required=True, type=Path,
-                    help="path to analyze findings.json")
+                    help="path to a sample run’s findings.json")
     ap.add_argument("--truth", required=True, type=Path,
                     help="path to the case's truth.json")
     ap.add_argument("--json", action="store_true",
@@ -248,11 +238,11 @@ def main() -> int:
         elif g["detected"]:
             mark = "✓"
         else:
-            mark = "·"
+            mark = "x"
         techs = ",".join(g["techniques"]) or "(matched by claim keywords)"
         print(f"  [{mark}] {g['finding_id']:16s} {techs}")
     print()
-    print("  legend: ✓ detected   · missed   – not scorable "
+    print("  legend: ✓ detected   x missed   – not scorable "
           "(needs unbuilt tool / no ATT&CK technique)")
     return 0
 

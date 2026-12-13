@@ -36,7 +36,7 @@ Agentic-DFIR targets Python 3.10 or newer (CI runs 3.10 – 3.13). Check:
 python3 --version
 ```
 
-If the SIFT Workstation default is older, use pyenv or a system-level install.
+If the installed Python version is older, use pyenv or a system-level install.
 `python3 scripts/healthcheck.py` performs the same check as its first step.
 
 ### Installing inside a virtual environment (optional)
@@ -49,8 +49,9 @@ installing, then run everything from that activated shell:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-bash scripts/install.sh           # installs into the activated venv
-python3 analyze.py --case self-evaluation/case-01
+python3 -m pip install -r requirements.txt
+python3 -m pip install -e ./dfir_audit -e ./dfir_mcp -e ./dfir_corr -e ./dfir_agent
+python3 analyze.py --version
 ```
 
 The key rule is consistency: install and run with the *same* interpreter.
@@ -91,9 +92,9 @@ binary with `DFIR_VELOCIRAPTOR_BIN=/path/to/velociraptor` or
 `--velociraptor-bin /path/to/velociraptor`. (`--source zip` does not need
 Velociraptor at all.)
 
-### A SIFT adapter raises `SiftToolNotFoundError`
+### An external adapter raises `SiftToolNotFoundError`
 
-The 25 SIFT adapters shell out to external binaries (yara, `vol`, MFTECmd, …).
+The 25 external adapters shell out to external binaries (yara, `vol`, MFTECmd, …).
 `scripts/healthcheck.py` only confirms that the adapters are *registered*, not
 that their backing binaries are installed. Run
 `python3 scripts/check_sift_tools.py` for an available / missing table, install
@@ -107,18 +108,21 @@ still work.
 
 ### Live mode credentials
 
-For real Claude calls, export an Anthropic API key before running live mode:
+Use your secret manager to set `ANTHROPIC_API_KEY` for live analysis or
+sample evaluation. A local preflight and the [offline demo](./QUICKSTART.md#offline-demo)
+run without a key.
 
-```bash
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
+### A successful command produced no findings file
 
-`analyze.py` is live-only and fails fast — before any expensive work — when the
-key is unset. For CI or offline reproduction, use `python3 -m dfir_agent
---case test --out /tmp/out --mode live --dry-run` instead of providing
-credentials. Dry-run still
-exercises the MCP subprocess, stdio handshake, and real tool calls with a
-scripted mock model. Other credential options are in [Live mode](./live-mode.md).
+Check whether the output contains `"mode": "preflight"`. In version 3.0.0
+a successful preflight prints an inventory without creating an investigation
+directory. For an authorized live run, choose `--live` and either
+`--review-model ID` or `--single-model`. Read the
+[migration guide](./migration-v3.md) before updating scripts.
+
+If the process printed a results path, inspect `summary.json`. Only consume
+the report when `stage` is `complete`. An [empty findings list](./investigations.md#read-a-run)
+can accompany a report with unresolved claims.
 
 ## Runtime
 
@@ -182,8 +186,8 @@ patterns are operator-tunable without touching Python: adjust `window_seconds`
 
 ### Slow MFT correlation
 
-SIFT VMs default to 4 GB RAM. Bump to 8 GB for MFTs above 2M rows; 5M+ row
-correlations take 3-6 seconds on SSD and roughly 10x that on HDD. See
+Check memory pressure and storage latency before increasing the size of
+a timeline query. Limit the time range while diagnosing a slow join. See
 [Performance notes from the field](./operator-guide.md#performance-notes-from-the-field).
 
 ### MCP server not connected in Claude Code
@@ -231,7 +235,7 @@ Open an issue at https://github.com/Juwon1405/agentic-dfir/issues with:
 - `audit.jsonl` excerpt (last 20 entries)
 - `progress.jsonl` (full file)
 - Relevant portion of stderr
-- SIFT Workstation version (`cat /etc/os-release`)
+- Linux distribution and version (`cat /etc/os-release`)
 
 Security-relevant reports follow [`SECURITY.md`](../SECURITY.md) instead.
 
@@ -239,6 +243,6 @@ Security-relevant reports follow [`SECURITY.md`](../SECURITY.md) instead.
 
 - [Quick start](./QUICKSTART.md)
 - [Operator guide](./operator-guide.md)
-- [Running on the SIFT Workstation](./running-on-sift.md)
+- [Linux workstation setup](./running-on-sift.md)
 - [Live mode](./live-mode.md)
 - [FAQ](./faq.md)

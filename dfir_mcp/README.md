@@ -1,50 +1,45 @@
 # dfir-mcp
 
-`dfir-mcp` is the custom MCP (Model Context Protocol) server that exposes Agentic-DFIR's typed, schema-validated, **read-only** forensic functions to the agent. It is the primary enforcement layer for the project's evidence-integrity guarantee: the agent can call exactly what this package registers and nothing else. This page explains what the package owns, how the 73-tool surface is registered and guarded, how to run the server, and which tests hold the boundary in place. Per-function reference lives in the [MCP function catalog](../docs/mcp-function-catalog.md); adapter internals live in [SIFT Workstation adapter layer](../docs/sift-adapter-layer.md).
+`dfir-mcp` exposes typed, read-only forensic tools over the Model Context
+Protocol (MCP). The Python server uses JSON-RPC 2.0 over stdio. See the
+[MCP function catalog](../docs/mcp-function-catalog.md) for native parsers
+and the [external tool guide](../docs/sift-adapter-layer.md) for optional
+programs.
 
-## What it is
+## Access limits
 
-A custom MCP server, implemented in Python, that exposes **the typed forensic function surface** (native functions plus SIFT Workstation adapters) to the agent. It runs over stdio and speaks JSON-RPC 2.0. `dfir-mcp` is the security boundary of the project. Everything else is convenience.
-
-## What it is NOT
-
-It is *not* a wrapper that translates LLM intent into shell commands. There is no `execute_shell`. There is no `query_evidence(sql)`. There is no escape hatch.
-
-## Design principle
-
-The agent's toolkit is the set of functions this server exposes. **Nothing else.**
-
-- No `execute_shell()`
-- No `write_file()`
-- No `mount()` / `umount()`
-- No outbound network
-
-If a destructive capability is not part of the MCP surface, the agent cannot invoke it. This is architectural, not prompt-based. The names that are intentionally never registered — `execute_shell`, `write_file`, `mount`, `delete_file`, `network_egress`, `spawn_process`, `kill_process` — are recorded in `dfir_mcp/__init__.py` (`__forbidden_never_registered`) and asserted absent by `tests/test_mcp_bypass.py` and `tests/test_mcp_surface.py`.
+The agent can call only registered tools. The registry excludes general shell
+execution, arbitrary file writes, mount operations and network requests.
+`tests/test_mcp_bypass.py` and `tests/test_mcp_surface.py` check the allowed
+names. Mount the evidence read-only and store derived files separately.
 
 ## Two layers of typed read-only tools
 
 | Layer | Count | Source | When to use |
 |---|---:|---|---|
-| **Native** | 48 | Pure Python in `dfir_mcp/__init__.py` and the `_v04_expansion`, `_v05_supply_chain`, `_v06_macos_linux`, `_v07_sigma` modules | Always available; nothing to install beyond the package |
-| **SIFT adapters** | 25 | Subprocess wrappers in `dfir_mcp/sift_adapters/` | When deployed on SIFT Workstation (or any host with the wrapped binaries on `PATH`) |
-| **Total** | **73** | | |
+| **Native** | 49 | Pure Python in `dfir_mcp/__init__.py` and the `_v04_expansion`, `_v05_supply_chain`, `_v06_macos_linux`, `_v07_sigma` and `_jsonl` modules | Use the installed Python packages and any required artifact exports |
+| **External adapters** | 25 | Subprocess wrappers in `dfir_mcp/sift_adapters/` | Install the specific executable required by the tool |
 
-The SIFT adapter layer wraps the SIFT Workstation toolchain behind the same read-only MCP boundary. Importing `dfir_mcp` imports the adapter subpackage, so adapters appear in `list_tools()` alongside the native functions whether or not the binaries are installed; a missing binary surfaces as `SiftToolNotFoundError` at call time. The registry is the arbiter of the count:
+The registry lists all adapters, even when their binaries are missing.
+The `sift_` prefix is part of the API. A missing program raises
+`SiftToolNotFoundError` at call time. To check the number of registered
+tools, run the following command.
 
 ```bash
 PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \
   python3 -c "from dfir_mcp import list_tools; print(len(list_tools()))"
-# -> 73
 ```
 
 ## The typed MCP surface
 
 Names below are the live registry, grouped the way `tests/test_mcp_surface.py` declares the exact expected set. Signatures, artifacts read, MITRE mapping and references for each function are in the [MCP function catalog](../docs/mcp-function-catalog.md).
 
-### Native functions (48)
+### Native functions
+
+- **JSON Lines exports** — `parse_jsonl_events` reads selected event fields from a bounded portion of a `.jsonl` or `.ndjson` file. Use the physical line number and SHA-256 digest to locate the record. Check the reported limits and rejected records before interpreting gaps.
 
 - **Windows execution & traces (4)** — `get_amcache` (AmCache.hve), `parse_prefetch`, `parse_shimcache` (Application Compatibility cache), `get_process_tree` (process tree from a snapshot CSV)
-- **Windows user activity (3)** — `analyze_usb_history` (SYSTEM hive + `setupapi.dev.log`), `parse_shellbags`, `extract_mft_timeline` (window-bounded, `$SI` vs `$FN`)
+- **Windows user activity (3)** — `analyze_usb_history` (SYSTEM hive + `setupapi.dev.log`), `parse_shellbags`, `extract_mft_timeline` (file creation times in an MFTECmd CSV export)
 - **Windows system state (3)** — `list_scheduled_tasks`, `detect_persistence` (Run keys + Services + Tasks), `analyze_event_logs`
 - **Windows registry (1)** — `parse_registry_hive` (generic hive reader, added in v0.5.4)
 - **macOS (3)** — `parse_unified_log`, `parse_knowledgec` (KnowledgeC.db), `parse_fsevents`
@@ -59,11 +54,11 @@ Names below are the live registry, grouped the way `tests/test_mcp_surface.py` d
 - **Linux text logs + shell history (2, added in v0.7.1)** — `parse_linux_text_log` (apache/nginx access, syslog, messages, auditd dispatcher text), `parse_linux_shell_history` (bash/zsh, `HISTTIMEFORMAT`-aware)
 - **Sigma matcher (1, added in v1.1.0)** — `match_sigma_rules`, applies the versioned rule pack in [`dfir_sigma/`](../dfir_sigma/README.md) to parsed events
 
-### SIFT adapters (25)
+### External adapters (25)
 
 | Adapter | Wraps |
 |---|---|
-| `sift_vol3_windows_pslist`, `_pstree`, `_psscan`, `_cmdline`, `_netscan`, `_malfind`, `_dlllist`, `_svcscan`, `_runkey`, `sift_vol3_linux_pslist`, `sift_vol3_linux_bash`, `sift_vol3_mac_bash` (×12) | Volatility 3 plugins (v2.27+, the version on the current SIFT Workstation) |
+| `sift_vol3_windows_pslist`, `_pstree`, `_psscan`, `_cmdline`, `_netscan`, `_malfind`, `_dlllist`, `_svcscan`, `_runkey`, `sift_vol3_linux_pslist`, `sift_vol3_linux_bash`, `sift_vol3_mac_bash` (×12) | Volatility 3 plugins |
 | `sift_mftecmd_parse` / `sift_mftecmd_timestomp` | Eric Zimmerman MFTECmd |
 | `sift_evtxecmd_parse` / `sift_evtxecmd_filter_eids` | Eric Zimmerman EvtxECmd |
 | `sift_pecmd_parse` / `sift_pecmd_run_history` | Eric Zimmerman PECmd |
@@ -76,12 +71,19 @@ That is 12 Volatility 3, 9 Eric Zimmerman, 2 YARA and 2 Plaso adapters. All func
 
 ## The schema
 
-Every function is registered with the `@tool(name, description, schema)` decorator in `dfir_mcp/src/dfir_mcp/__init__.py`, which places a `ToolSpec` (name, description, JSON schema, handler) in the registry. `list_tools()` returns `{name, description, inputSchema}` for each entry; `call_tool(name, arguments)` validates before dispatching to the handler:
+The [generated tool reference](../docs/mcp-reference.md) lists the arguments
+for every native function and adapter. Run `python3 scripts/generate_mcp_reference.py
+--check` from the project directory to compare the file with the registry.
 
-- An unregistered name raises `KeyError("ToolNotFound: '<name>' is not exposed by dfir-mcp")`. The handler is never looked up.
-- A missing required argument or an argument the schema does not declare raises `TypeError` before the handler is called (unless the schema opts in with `additionalProperties`).
-- A value of the wrong JSON type raises `TypeError`; a value outside a declared `enum`, `minimum` or `maximum` raises `ValueError`.
-- Schema defaults are filled in so handlers always receive a complete argument set.
+- `@tool` rejects duplicate names. `list_tools()` returns copies of the schemas.
+- `call_tool` raises `ToolNotFound`, a subclass of `KeyError`, for unknown names.
+- All schemas reject undeclared fields. Validation checks required fields,
+  array element types, finite numbers, allowed values, patterns and bounds.
+- Omit optional fields to accept their defaults. An explicit `null` must
+  satisfy the declared type.
+- Both transports set `isError` for tool failures. Exceptions report the class
+  name without the exception text. Normal results, including error records
+  returned by a parser, can contain paths or event data. Handle them privately.
 
 Path arguments go through `_safe_resolve`, which:
 
@@ -91,18 +93,20 @@ Path arguments go through `_safe_resolve`, which:
 - Resolves the path relative to `EVIDENCE_ROOT` and refuses anything that lands outside it — this is what rejects `..` segments and absolute paths outside the root
 - Returns the resolved absolute path inside `EVIDENCE_ROOT` if and only if the resolution stayed inside the read-only mount
 
-Violations raise `PathTraversalAttempt`. `EVIDENCE_ROOT` is read once from the `DFIR_EVIDENCE_ROOT` environment variable (default `/mnt/evidence`). The SIFT adapters import the same `EVIDENCE_ROOT`, `_safe_resolve` and `_sha256` helpers, so they share one sandbox with the native functions.
+Violations raise `PathTraversalAttempt`. `EVIDENCE_ROOT` is read once from the `DFIR_EVIDENCE_ROOT` environment variable (default `/mnt/evidence`). The external adapters import the same `EVIDENCE_ROOT`, `_safe_resolve` and `_sha256` helpers, so they share one sandbox with the native functions.
 
 ## Pagination
 
-High-volume readers (MFT timelines, event logs, web access logs, registry hives and similar) declare `cursor` and `limit` in their schema, with schema-enforced maximums, and return one page per call. There is no "return everything" mode for those functions. This is for context-window safety: a multi-million-row MFT export does not fit in any current LLM context window. The agent receives a page, decides if it needs more, and explicitly requests the next page.
+Use a positive `limit` and a nonnegative `cursor` where supported.
+Check the tool reference for the maximum and the result for the next
+cursor or stop reason. A page may cover only part of the collection.
 
 ## Running the server
 
 Two stdio entry points wrap the same registry:
 
 ```bash
-# MCP-SDK server (requires the `stdio` extra: pip install "mcp<2", or dfir_mcp[stdio]).
+# MCP-SDK server (requires the `stdio` extra: pip install "mcp>=1.30.0,<2", or dfir_mcp[stdio]).
 # This is what `python3 -m dfir_agent --mode live` launches as a subprocess.
 python3 -m dfir_mcp.server_stdio
 
@@ -131,13 +135,18 @@ Server-side diagnostics go to stderr so they never corrupt the JSON-RPC stream o
 
 `tests/test_mcp_surface.py` repeats the exact-set check (`test_registered_tools_are_exact_set`) and asserts that `call_tool` enforces the advertised schema. Run them with `pytest tests/test_mcp_bypass.py tests/test_mcp_surface.py`. Any change that breaks one is a release blocker.
 
-## Audit side-tap
+## Audit records
 
-`dfir-mcp` itself does not write the audit log; the calling agent does, and it has a single call primitive to do it with. In deterministic mode `DeterministicAnalyst._call` in [dfir-agent](../dfir_agent/README.md) invokes `call_tool` and immediately records the call through [`dfir_audit.AuditLogger`](../dfir_audit/README.md) — tool name, validated inputs, SHA-256 digest of the output, iteration and the finding IDs it supports — before the result is consumed. In live mode the controller records every MCP call in `live_tool_calls.jsonl`. Every native function hashes the evidence files it reads (`_sha256`), and every SIFT adapter returns the SHA-256 of its primary input and of any intermediate output file, so both records chain to the artifacts that were actually read.
+The calling [agent](../dfir_agent/README.md) records tool calls through
+[`dfir_audit.AuditLogger`](../dfir_audit/README.md). In a dual-model
+investigation, each role has its own `calls.jsonl` and `audit.jsonl`.
+Use `audit_id` to connect the call to its arguments and output digest.
+The deterministic demo writes a single audit chain. Applications calling
+`call_tool` directly must provide their own logging.
 
 ## Status
 
-Active development — function-by-function. Each new function lands with:
+Each new tool needs the following checks.
 
 - JSON Schema for inputs
 - Unit tests against reference data (or registration tests for adapters)
@@ -146,24 +155,22 @@ Active development — function-by-function. Each new function lands with:
 
 ## Adding a function
 
-The PR checklist is in [Contributing](../CONTRIBUTING.md). The short version:
+Use the [contribution checklist](../CONTRIBUTING.md) when adding a tool.
 
 1. Read-only by construction (no write paths in the implementation)
 2. Use `_safe_resolve` for any path argument
 3. JSON schema declared through the `@tool` decorator
 4. Cursor-paginated output for anything that can be large
 5. Exact-set tests updated — `tests/test_mcp_surface.py::test_registered_tools_are_exact_set` and `tests/test_mcp_bypass.py::test_surface_is_exact_positive_and_negative_set` — plus a negative test where the function introduces a new argument class
-6. Test evidence added under each case's `evidence_root/`
+6. Synthetic fixtures for the supported inputs
 7. The [MCP function catalog](../docs/mcp-function-catalog.md) and [Platform support](../docs/platform-support.md) updated
-
-PRs that miss any of these will be sent back.
 
 ## Files
 
 ```
 dfir_mcp/
 ├── README.md
-├── pyproject.toml                 # dfir-mcp; deps duckdb, python-registry; extra [stdio] = mcp<2
+├── pyproject.toml                 # dfir-mcp; deps duckdb, python-registry; extra [stdio] = mcp>=1.30.0,<2
 └── src/dfir_mcp/
     ├── __init__.py                # registry (@tool, list_tools, call_tool), _safe_resolve, native functions
     ├── _v04_expansion.py          # Linux + macOS coverage (4 functions)
@@ -171,6 +178,7 @@ dfir_mcp/
     ├── _v06_macos_linux.py        # macOS quarantine, Linux cron, DNS tunneling (3 functions)
     ├── _v07_sigma.py              # match_sigma_rules
     ├── server.py                  # dependency-free JSON-RPC 2.0 stdio server
+    ├── _jsonl.py                  # bounded JSON Lines event metadata
     ├── server_stdio.py            # MCP-SDK stdio server (used by live mode)
     └── sift_adapters/
         ├── __init__.py            # imports every adapter module -> @tool registration
@@ -182,7 +190,7 @@ dfir_mcp/
 ## See also
 
 - [MCP function catalog](../docs/mcp-function-catalog.md) — every native function, entry by entry
-- [SIFT Workstation adapter layer](../docs/sift-adapter-layer.md) — adapter contract, binary resolution, derived root
+- [External tool adapters](../docs/sift-adapter-layer.md) — binary resolution and derived files
 - [Architecture](../docs/architecture.md) — why a typed surface is the boundary
 - [Threat model](../docs/threat-model.md) — what "read-only" means precisely, layer by layer
 - [dfir-corr](../dfir_corr/README.md) — the engine behind `correlate_events` and `correlate_timeline`

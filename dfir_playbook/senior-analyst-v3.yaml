@@ -1,14 +1,10 @@
 # =============================================================================
 #  Agentic-DFIR — Senior Analyst Playbook v3
 #
-#  v3 builds on v2's 10-phase Mandiant + Bianco + Diamond methodology by
-#  adding three layered frameworks that mature SOCs use to industrialize
-#  detection and hunting. These frameworks are encoded here as YAML data
-#  scaffolds; the v2 runtime path (sequence + next_call_decisions +
-#  contradiction_triggers + stop_conditions) is what the agent actually
-#  executes today. Runtime activation of the scaffolds in dfir_agent /
-#  dfir_corr is deferred (tracked at issue #44 on GitHub) — activating
-#  any of them would shift the baseline measured by scripts/eval/demo.py.
+#  The sample evaluation agent renders the phase sequence and technique
+#  guidance from the latest senior-analyst playbook. The frameworks below
+#  are reference material. The evidence workflow loads investigation.yaml
+#  for the analyst and reviewer roles.
 #
 #    +  Palantir ADS (Alerting & Detection Strategy) Framework
 #       — every detection rule must have: Goal, Categorization, Strategy
@@ -61,7 +57,7 @@
 #    ────────────────────────────────────────────────────────────────
 #    - Mandiant M-Trends 2026 (500K hrs of IR engagements)
 #    - Mandiant Targeted Attack Lifecycle (8-phase model)
-#    - SANS PICERL — incident response phases
+#    - PICERL — incident response phases
 #    - Lockheed Cyber Kill Chain (Hutchins, Cloppert & Amin 2011)
 #    - David Bianco — Pyramid of Pain + Hunting Maturity Model
 #    - Diamond Model — Caltagirone, Pendergast, Betz 2013
@@ -124,7 +120,7 @@ ads_template:
     - id: categorization
       description: |
         MITRE ATT&CK tactic + technique mapping.
-        Example: "TA0006 Credential Access · T1003.001 OS Credential Dumping: LSASS Memory"
+        Example: "TA0006 Credential Access / T1003.001 OS Credential Dumping: LSASS Memory"
       required_format: "T\\d{4}(\\.\\d{3})?"
     - id: strategy_abstract
       description: |
@@ -580,9 +576,11 @@ sequence:
     pyramid_layer: middle
     hmm_level_required: HMM2_procedural
     rationale: |
-      Surface anomalies. Don't yet explain them. Bianco: "An anomaly is
-      a question, not an answer. Treat it as a hypothesis trigger."
+      For JSONL, verify line and line_sha256 with match_sigma_rules.
+      Set include_event=false. Check each lead against another artifact.
     mcp_calls:
+      - parse_jsonl_events
+      - match_sigma_rules
       - correlate_events
       - correlate_timeline
       - parse_shellbags
@@ -1078,7 +1076,7 @@ references:
   # detection thinking. We do NOT bundle, fork, or wrap any of these — they
   # are independent third-party projects credited as inspiration only.
   related_tools_for_inspiration:
-    - title: "Hayabusa (隼)"
+    - title: "Hayabusa"
       org: "Yamato Security (Tokyo)"
       url: "https://github.com/Yamato-Security/hayabusa"
       relationship: "third-party tool we credit as inspiration"
@@ -1192,47 +1190,15 @@ references:
 # Operator notes — v3 — what changed and why it matters
 # ---------------------------------------------------------------------------
 operator_notes: |
-  v3 is the industrialization release. v2 encoded a senior analyst's
-  reasoning. v3 encodes a *mature SOC's* operating model around that
-  reasoning.
+  Sample evaluations use this playbook to guide the analyst. The phase
+  sequence and classification guidance inform the prompt. The other sections
+  document investigation methods and examples for operators.
 
-  The four big additions:
+  The ADS template describes how to document a detection. MaGMa links
+  business objectives to attack patterns and detection use cases. TaHiTI
+  describes the hunt cycle. HMM provides a maturity scale. The agent does
+  not automatically grade a run or switch to hunt mode based on these fields.
 
-  1. **Palantir ADS template** — every detection now has a documentation
-     contract: goal, categorization, strategy, technical context, blind
-     spots, false positives, validation, priority, response. This is
-     what separates a hobby detection from one a $billion company will
-     run on its production network.
-
-  2. **MaGMa Use Case Framework** — three-tier (business / attack / detection)
-     traceability with CMMI maturity scoring. Every case class now maps
-     to an L2 attack pattern that maps to an L1 business driver. When a
-     CISO asks "what does Agentic-DFIR defend against, in business
-     terms?", the answer is structured.
-
-  3. **TaHiTI hunt cycle** — when the deterministic playbook plateaus,
-     the agent shifts into structured hunt mode (initiate / hunt /
-     finalize) instead of looping forever or giving up. This is the
-     missing piece between "automated investigation" and "automated
-     hunting".
-
-  4. **HMM self-classification** — every run reports its hunting
-     maturity level (HMM 0–4). v3 ships at HMM3 (innovative). HMM4
-     (leading — automated hypothesis generation) is the Phase 2 target.
-
-  Everything from v2 is preserved. The architectural-first guarantees
-  (read-only MCP, audit chain, contradiction enforcement) apply
-  unchanged. The 73 typed read-only MCP tools (48 native + 25 SIFT
-  adapters) are unchanged. Only the methodology surrounding them has
-  matured.
-
-  Forking this playbook for your case class:
-    1. Copy this file to dfir_playbook/<your-name>-v1.yaml
-    2. Update target_case_classes with your MaGMa L2 mappings
-    3. Tune next_call_decisions for your priorities
-    4. Add environment-specific contradiction_triggers
-    5. Add ADS templates for your custom detections
-    6. Run with --playbook <your-name>-v1.yaml
-
-  The architectural guarantees apply to every playbook. You cannot
-  loosen them by forking.
+  For prepared evidence, analyze.py --evidence uses investigation.yaml.
+  Check the evidence directory with --preflight before enabling --live.
+  See docs/investigations.md for the analyst and reviewer workflow.

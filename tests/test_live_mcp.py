@@ -6,8 +6,7 @@ over real MCP stdio JSON-RPC. This exercises:
 
   1. Subprocess spawn of `python -m dfir_mcp.server_stdio`
   2. MCP initialize() handshake
-  3. list_tools() over the wire — verifies all 73 functions are advertised
-     (48 native + 25 SIFT Workstation adapters)
+  3. list_tools() over the wire — checks the complete advertised tool set
   4. call_tool() over the wire — verifies a real tool returns real data
   5. The ToolNotFound guardrail survives the wire (adversarial path)
   6. Agent writes live_transcript.txt, live_tool_calls.jsonl, live_summary.json
@@ -116,7 +115,11 @@ def test_live_mcp_server_advertises_correct_surface():
         )
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                from dfir_mcp import __version__
+
+                handshake = await session.initialize()
+                assert handshake.serverInfo.name == "dfir-mcp"
+                assert handshake.serverInfo.version == __version__
                 resp = await session.list_tools()
                 return {t.name for t in resp.tools}
 
@@ -149,8 +152,8 @@ def test_live_mcp_server_advertises_correct_surface():
         # v0.4 Linux + macOS expansion
         "parse_auditd_log", "parse_systemd_journal", "parse_bash_history", "parse_launchd_plist",
         # v0.5.4 generic registry hive parsing (closes CFReDS gap G-001 / issue #52)
-        "parse_registry_hive",
-        # v0.5 SIFT Workstation tool adapters (Custom MCP Server pattern)
+        "parse_registry_hive", "parse_jsonl_events",
+        # v0.5 external adapters (Custom MCP Server pattern)
         "sift_vol3_windows_pslist", "sift_vol3_windows_pstree",
         "sift_vol3_windows_psscan", "sift_vol3_windows_cmdline",
         "sift_vol3_windows_netscan", "sift_vol3_windows_malfind",
@@ -218,6 +221,37 @@ def test_live_mcp_executes_real_tool_over_wire():
     if payload["count"] > 0:
         assert any(e.get("vid") == "0557" for e in payload.get("events", [])), \
             "ATEN IP-KVM signature lost over the wire"
+
+
+def test_jsonl_metadata_over_stdio(tmp_path):
+    """Use a synthetic export without a model or network access."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    path = tmp_path / "demo.ndjson"
+    data = b'{"level":"info","message":"omit"}\n'
+    path.write_bytes(data)
+
+    async def run():
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "dfir_mcp.server_stdio"],
+            env={"DFIR_EVIDENCE_ROOT": str(tmp_path), "PYTHONPATH": os.environ["PYTHONPATH"]},
+        )
+        async with (
+            stdio_client(params) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            return await session.call_tool("parse_jsonl_events", {"log_path": path.name})
+
+    result = asyncio.run(run())
+    payload = json.loads(result.content[0].text)
+    assert payload["events"][0]["fields"] == {"level": "info"}
+    assert payload["events"][0]["line"] == 1
+    assert payload["source"]["path"] == path.name
+    assert "omit" not in result.content[0].text
+    assert path.read_bytes() == data
 
 
 def test_live_mcp_refuses_unregistered_tool_over_wire():

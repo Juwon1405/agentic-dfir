@@ -15,17 +15,16 @@ That property is asserted by tests/test_live_mcp.py.
 from __future__ import annotations
 
 import asyncio
-import json
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import Tool, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 
-from . import call_tool, list_tools
-
+from . import __version__, list_tools
+from ._transport import invoke
 
 # MCP Server instance. Name is what shows up to clients.
-app = Server("dfir-mcp")
+app = Server("dfir-mcp", version=__version__)
 
 
 @app.list_tools()
@@ -45,28 +44,14 @@ async def handle_list_tools() -> list[Tool]:
     return out
 
 
-@app.call_tool()
-async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
-    """Execute a registered function. Any attempt to call something not in
-    _REGISTRY raises the same KeyError the in-process path would raise."""
-    try:
-        result = call_tool(name, arguments or {})
-        return [TextContent(
-            type="text",
-            text=json.dumps(result, default=str, indent=2),
-        )]
-    except KeyError as e:
-        # Surface the ToolNotFound error as a structured result so the
-        # agent can reason about it rather than crashing.
-        return [TextContent(
-            type="text",
-            text=json.dumps({"error": "ToolNotFound", "detail": str(e)}),
-        )]
-    except Exception as e:
-        return [TextContent(
-            type="text",
-            text=json.dumps({"error": type(e).__name__, "detail": str(e)[:500]}),
-        )]
+# Validate through the same registry as direct callers. The SDK's default
+# validation messages can include verbatim argument values.
+@app.call_tool(validate_input=False)
+async def handle_call_tool(name: str, arguments: dict) -> CallToolResult:
+    text, failed = invoke(name, arguments)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)], isError=failed
+    )
 
 
 async def main():

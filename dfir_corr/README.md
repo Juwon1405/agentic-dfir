@@ -12,7 +12,7 @@
 | `correlate_timeline` | DuckDB `:memory:` | n-source cross-artifact join; contradictions when same actor + different type |
 | `correlate_download_to_execution` | filename + window | Corroborate execution against a prior download; surfaces revision-required findings |
 
-Plus `load_rules()` for the operator-tunable rule pack in `correlation-rules.yaml`. `dfir_corr.__version__` reports the package version (2.0.0 in the current release).
+Plus `load_rules()` for the operator-tunable rule pack in `correlation-rules.yaml`. `dfir_corr.__version__` reports the package version. Compare it with `python3 analyze.py --version` after an upgrade.
 
 ## What it owns
 

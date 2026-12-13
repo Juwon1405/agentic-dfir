@@ -1,8 +1,8 @@
 # Platform support
 
-This page states where Agentic-DFIR runs (the host) and what it can analyze (the targets), then maps the 73-tool MCP surface onto those targets: the native functions by platform, the SIFT adapters by tool family, the published references the surface is built from, and the MITRE ATT&CK tactics it covers. Use it to decide whether a piece of evidence is in scope before you start a run; the per-function detail lives in the [MCP function catalog](./mcp-function-catalog.md).
+This page states where Agentic-DFIR runs (the host) and what it can analyze (the targets), then maps the MCP functions onto those targets: the native functions by platform, the optional external adapters by tool family, the published references the surface is built from, and the MITRE ATT&CK tactics it covers. Use it to decide whether a piece of evidence is in scope before you start a run; the per-function detail lives in the [MCP function catalog](./mcp-function-catalog.md).
 
-**Host (where the agent runs): Linux only.** Agentic-DFIR is developed and verified on the **SANS SIFT Workstation (Ubuntu 22.04)**; other Linux distributions (RHEL / Rocky / AlmaLinux 8+, Fedora) work via `dnf`/`yum` — `scripts/install.sh` detects `apt-get`, `dnf` or `yum` and stops if none is present. macOS and Windows are **not** supported as the host — the Plaso / libyal forensic toolchain does not build cleanly on them (see [Operator guide — Prerequisites](./operator-guide.md#prerequisites)); Windows under WSL2 is untested. The default shell is bash. CI runs the test suite on Python 3.10, 3.11, 3.12 and 3.13, and every package declares `requires-python >= 3.10`.
+**Analysis host.** Use a Linux workstation. The full installer includes package manager steps for Ubuntu 22.04, RHEL, Rocky Linux, AlmaLinux 8+ and Fedora. The OS package step looks for `apt-get`, `dnf` or `yum`. macOS and Windows are **not** supported as the host — the Plaso / libyal forensic toolchain does not build cleanly on them (see [Operator guide — Prerequisites](./operator-guide.md#prerequisites)); Windows under WSL2 is untested. The default shell is bash. CI runs the test suite on Python 3.10, 3.11, 3.12 and 3.13, and every package declares `requires-python >= 3.10`.
 
 **Analysis targets (the OS the evidence came from) are cross-platform** — Windows, macOS, and Linux evidence are all analyzed regardless of the (Linux) host the agent runs on. That matrix is below.
 
@@ -17,13 +17,13 @@ This page states where Agentic-DFIR runs (the host) and what it can analyze (the
 
 > **Note on host vs. target:** the agent reads forensic *output* the
 > operator produces (CSV / JSON / SQLite / plist / NDJSON), or hands a raw
-> artifact, image or memory dump to a SIFT adapter. It does not require live
+> artifact, image or memory dump to an external tool adapter. It does not require live
 > agent installation on the target host. This is what makes it work on disk
 > images and offline triage.
 
 ## Typed forensic functions (native layer) — by platform
 
-The full surface is enumerated at runtime via `python3 -c "from dfir_mcp import list_tools; [print(t['name']) for t in list_tools()]"` (with `PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src`). The 48 native functions are summarized by platform below; the SIFT adapter layer follows. Each function's artifact, MITRE mapping and references are in the [MCP function catalog](./mcp-function-catalog.md).
+The full surface is enumerated at runtime via `python3 -c "from dfir_mcp import list_tools; [print(t['name']) for t in list_tools()]"` (with `PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src`). The native functions are summarized by platform below; the optional external tool adapters follow. Each function's artifact, MITRE mapping and references are in the [MCP function catalog](./mcp-function-catalog.md).
 
 | Platform | Count | Functions |
 |---|:---:|---|
@@ -32,16 +32,15 @@ The full surface is enumerated at runtime via `python3 -c "from dfir_mcp import 
 | **macOS** | 5 | `parse_unified_log`, `parse_knowledgec`, `parse_fsevents`, `parse_launchd_plist`, `parse_macos_quarantine` |
 | **Linux** | 6 | `parse_auditd_log`, `parse_systemd_journal`, `analyze_unix_auth`, `parse_linux_cron_jobs`, `parse_linux_text_log`, `parse_linux_shell_history` |
 | **Linux + macOS** | 2 | `parse_bash_history` (with attacker-pattern detection: T1059.004, T1098.004, T1070.003, T1105, T1548.001, etc.), `grep_shell_history_for_c2` |
-| **Cross-platform** | 15 | `get_process_tree`, `parse_browser_history`, `analyze_downloads`, `correlate_download_to_execution`, `detect_exfiltration`, `detect_credential_access`, `detect_ransomware_behavior`, `detect_defense_evasion`, `detect_discovery`, `detect_privilege_escalation`, `analyze_web_access_log`, `detect_webshell`, `correlate_events`, `correlate_timeline`, `match_sigma_rules` |
+| **Cross-platform** | 16 | `parse_jsonl_events`, `get_process_tree`, `parse_browser_history`, `analyze_downloads`, `correlate_download_to_execution`, `detect_exfiltration`, `detect_credential_access`, `detect_ransomware_behavior`, `detect_defense_evasion`, `detect_discovery`, `detect_privilege_escalation`, `analyze_web_access_log`, `detect_webshell`, `correlate_events`, `correlate_timeline`, `match_sigma_rules` |
 | **Cross-platform (network)** | 1 | `detect_dns_tunneling` |
 | **Supply-chain IOC sweeps** (cross-platform) | 5 | `scan_pth_files_for_supply_chain_iocs`, `detect_pypi_typosquatting`, `detect_nodejs_install_hooks`, `detect_python_backdoor_persistence`, `detect_credential_file_access` |
-| **Native total** | **48** | |
 
-## 25 SIFT Workstation tool adapters — by tool family
+## External tool adapters by family
 
-With the SIFT adapters loaded the surface counts **73** tools (48 native + 25 SIFT). The adapters are named with a `sift_` prefix and split by tool family as follows: Volatility 3 v2.27 — 12 (nine Windows plugins, Linux pslist and bash, macOS bash); Eric Zimmerman tools — 9 (MFTECmd 2, EvtxECmd 2, PECmd 2, RECmd 2 with the ASEPs batch as default, AmcacheParser 1); YARA — 2; Plaso (log2timeline + psort) — 2. The adapter-by-adapter table, the plugin each one wraps, binary resolution and the env-var overrides (`DFIR_VOLATILITY3_BIN`, `DFIR_MFTECMD_BIN`, etc.) are in [SIFT Workstation adapter layer — What's exposed](./sift-adapter-layer.md#whats-exposed-25-adapters).
+The adapters are named with a `sift_` prefix and split by tool family as follows: Volatility 3 v2.27 — 12 (nine Windows plugins, Linux pslist and bash, macOS bash); Eric Zimmerman tools — 9 (MFTECmd 2, EvtxECmd 2, PECmd 2, RECmd 2 with the ASEPs batch as default, AmcacheParser 1); YARA — 2; Plaso (log2timeline + psort) — 2. The adapter-by-adapter table, the plugin each one wraps, binary resolution and the env-var overrides (`DFIR_VOLATILITY3_BIN`, `DFIR_MFTECMD_BIN`, etc.) are in [External tool adapters — What's exposed](./sift-adapter-layer.md#whats-exposed-25-adapters).
 
-Adapters are optional at runtime: on a host without the SIFT binaries they raise `SiftToolNotFoundError` and the agent falls back to the native function covering the same artifact, so the analysis-target matrix above holds on any supported Linux host, with the memory-image and super-timeline rows depending on the SIFT toolchain being present.
+The adapters are optional. If a binary is missing, its adapter raises `SiftToolNotFoundError`. Native parsers remain available for the formats they support. Memory images and super-timelines require the corresponding external tools.
 
 ## How the surface was built — references and provenance
 
@@ -49,13 +48,13 @@ The native functions are not invented from scratch. Each one is grounded in a pu
 
 | Domain | Primary references |
 |---|---|
-| **Windows artifacts** | SANS FOR500 (Windows Forensic Analysis), SANS FOR508 (Advanced IR & Threat Hunting), Microsoft official docs (EVTX schema, Sysmon, Amcache), Eric Zimmerman's tools (PECmd, AmcacheParser, ShellBags Explorer, MFTECmd) — naming and field semantics aligned for operator familiarity |
-| **macOS artifacts** | SANS FOR518 (Mac & iOS Forensic Analysis), Apple Developer Library, Patrick Wardle's *The Art of Mac Malware* (vol. 1: persistence; vol. 2: detection), mac4n6.com, Sarah Edwards' KnowledgeC research |
-| **Linux artifacts** | SANS FOR577 (Linux IR & Threat Hunting), Red Hat RHEL Security Guide ch.7 (auditd), `systemd.journal-fields(7)`, freedesktop.org Journal Export Format, Hal Pomeranz's Linux IR talks |
+| **Windows artifacts** | Microsoft official docs (EVTX schema, Sysmon, Amcache), Eric Zimmerman's tools (PECmd, AmcacheParser, ShellBags Explorer, MFTECmd) — naming and field semantics aligned for operator familiarity |
+| **macOS artifacts** | Apple Developer Library, Patrick Wardle's *The Art of Mac Malware* (vol. 1: persistence; vol. 2: detection), mac4n6.com, Sarah Edwards' KnowledgeC research |
+| **Linux artifacts** | Red Hat RHEL Security Guide ch.7 (auditd), `systemd.journal-fields(7)`, freedesktop.org Journal Export Format, Hal Pomeranz's Linux IR talks |
 | **Cross-platform / TTPs** | MITRE ATT&CK Enterprise (every detection function is mapped to a tactic + technique), Sigma rules (community detection corpus), Florian Roth's signature-base, Atomic Red Team |
 | **Architecture** | MITRE Cyber Resiliency Engineering Framework, Anthropic's Model Context Protocol spec, "Threat Hunting in the Real World" (NIST SP 800-150), the AuditChain pattern from RFC 6234 (SHA-256) + RFC 5246 (chained MAC) |
 
-The SIFT adapters inherit provenance from the tools they wrap (Volatility 3, the Eric Zimmerman tools, YARA, Plaso); see [SIFT Workstation adapter layer](./sift-adapter-layer.md).
+The external tool adapters inherit provenance from the tools they wrap (Volatility 3, the Eric Zimmerman tools, YARA, Plaso); see [External tool adapters](./sift-adapter-layer.md).
 
 ## MITRE ATT&CK coverage — broad enterprise tactic coverage
 
@@ -81,7 +80,7 @@ Against the bundled ground truth — 11 cases (8 self-evaluation + 3 external-ev
 ## See also
 
 - [MCP function catalog](./mcp-function-catalog.md) — every native function with artifact, MITRE mapping and references
-- [SIFT Workstation adapter layer](./sift-adapter-layer.md) — the 25 adapters, binary resolution, contract
+- [External tool adapters](./sift-adapter-layer.md) — the 25 adapters, binary resolution and input validation
 - [Operator guide](./operator-guide.md) — install, requirements, running your own evidence
-- [Running on SIFT](./running-on-sift.md) — the primary host, step by step
+- [Linux workstation setup](./running-on-sift.md) — optional external tools and verification
 - [Evidence dataset](./dataset.md) — the bundled and external cases

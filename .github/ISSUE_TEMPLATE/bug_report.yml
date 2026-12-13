@@ -55,7 +55,7 @@ body:
     id: env
     attributes:
       label: Environment
-      placeholder: "Python 3.12 on SIFT 22.04 / commit abc1234"
+      placeholder: "Python 3.12 on Ubuntu 22.04 / commit abc1234"
     validations:
       required: true
 

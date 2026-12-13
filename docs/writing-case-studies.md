@@ -137,14 +137,14 @@ python3 -m scripts.eval.score \
     --truth examples/case-studies/self-evaluation/case-NN/truth.json
 ```
 
-Every `analyze.py` run writes `out/<tier>/<case-id>/<timestamp>/` with
+Every `analyze.py --case` evaluation run writes `out/<tier>/<case-id>/<timestamp>/` with
 `findings.json`, `report.json` and `summary.json`.
 
 Deterministic loop against your evidence tree (no API key):
 
 ```bash
 export DFIR_EVIDENCE_ROOT="$PWD/examples/case-studies/self-evaluation/case-NN/evidence_root"
-python3 -m dfir_agent --case <case-id> --out ./out/<case-id> --mode deterministic --max-iterations 25
+python3 -m dfir_agent --case case-NN --out ./out/case-NN --mode deterministic --max-iterations 25
 ```
 
 Compare the agent's output to `truth.json`:
@@ -161,7 +161,7 @@ bundled, spec-only, or downloadable.
 
 If the agent doesn't reach the right findings within the iteration ceiling, the
 playbook needs a hint. Add a `next_call_decisions` entry for your case class to
-`dfir_playbook/senior-analyst-v3.yaml` (the default). Live mode loads the
+`dfir_playbook/senior-analyst-v3.yaml` (the sample default). Sample evaluation loads the
 highest-versioned `senior-analyst-v*.yaml` in `dfir_playbook/` automatically,
 so no code change is involved. Keep the rule at the level of a case class that
 generalizes (insider threat, ransomware, web breach) rather than one that only
@@ -172,7 +172,7 @@ for a worked example.
 ### 6. Write the case-study page under `docs/`
 
 Add `docs/case-<short-name>.md`, using
-[Case study: Pass-the-Hash with timestomp pre-existence](./case-pth-timestomp.md)
+[Investigating a timestamp conflict across two hosts](./case-pth-timestomp.md)
 and [Case study: IP-KVM remote-hands insider](./case-ip-kvm.md) as templates,
 and add a row for it to the [documentation index](./README.md). Include:
 

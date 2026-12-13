@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Agentic-DFIR installer — complete, idempotent, quiet.
+# Agentic-DFIR full Linux installer
 #
 #   bash scripts/install.sh
 #
-# That's it. No flags to remember. Every run:
-#   - pulls the latest agentic-dfir + collector adapter (clones if missing)
-#   - installs Python packages, Velociraptor, the SIFT toolchain (yara /
-#     Volatility3 / Plaso), and Eric Zimmerman Tools
-#   - checks each piece first and SKIPS whatever is already working
-#   - shows one clean line per step (progress + ✓ / ✗), and only dumps a log
-#     when something actually fails
+# Run as a regular user. Setup can call sudo to install system packages.
+# It updates the repository and its companion adapter, checks Python
+# dependencies and stages forensic tools. It also writes shell aliases to
+# ~/.bashrc and offers to download optional benchmark images.
 #
-# Re-running is always safe. The only option is --help.
+# To check a prepared evidence directory after setup, run:
+#   python3 analyze.py --evidence /path/to/evidence --preflight
+#
+# Preflight runs locally without a model key. See docs/investigations.md
+# before running a live investigation.
+#
+# The only installer option is --help.
+#
 # =============================================================================
 set -uo pipefail
 
@@ -83,13 +87,12 @@ printf "\n${BOLD}Agentic-DFIR installer${RST}  ${DIM}(idempotent — skips what 
 # Do NOT run this under sudo. Running as root makes pip/healthcheck resolve
 # against root's environment instead of yours (why step 9 reports deps "missing"
 # even when they're installed for your user), and leaves root-owned files in the
-# repo (which then breaks `git pull` with a permission error). yara — the only
-# thing that ever wanted root — is handled without it now. So we refuse outright.
+# repo. The OS package step uses sudo separately when required.
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   printf "${RED}✗ Do not run this installer with sudo / as root.${RST}\n\n" >&2
   printf "  Running as root resolves packages against root's environment (not\n" >&2
   printf "  yours), and leaves root-owned files in the repo that break ${BOLD}git pull${RST}.\n" >&2
-  printf "  Nothing here needs root — yara is staged without it.\n\n" >&2
+  printf "  The OS package step may request sudo separately.\n\n" >&2
   printf "  Run it as your normal user:\n" >&2
   printf "      ${BOLD}bash scripts/install.sh${RST}\n\n" >&2
   if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
@@ -120,7 +123,7 @@ if [[ -d "${REPO_ROOT}/.git" ]]; then
 fi
 
 # ---- 2. OS base packages ---------------------------------------------------
-# Linux only (Ubuntu/SIFT is the supported target; RHEL/CentOS/Fedora work via
+# Linux only (Ubuntu is the supported target; RHEL/CentOS/Fedora work via
 # dnf/yum). sleuthkit (mmls/tsk_recover) and ewf-tools (ewfmount) are needed to
 # turn raw whole-disk images / E01s into an evidence tree for the external
 # benchmark cases. macOS is intentionally unsupported (see README): the Plaso /
@@ -275,7 +278,7 @@ else
   else
     printf " ${YEL}! skipped${RST}\n"
     note "yara not found anywhere on this system, and install didn't succeed."
-    note "sift_yara_scan_* will fall back to native tools (analysis is unaffected)."
+    note "YARA scans need a working YARA binary. Other parsers remain available."
     note "to enable: sudo apt-get install yara, then re-run — it'll be auto-staged."
     WARNINGS=$((WARNINGS+1))
   fi
@@ -327,7 +330,7 @@ fi
 run_step "Healthcheck" python3 "${REPO_ROOT}/scripts/healthcheck.py" || true
 
 # ---- final: tool availability (always shown, never fails) ------------------
-printf "\n${BOLD}SIFT adapter tools${RST}\n"
+printf "\n${BOLD}external adapter tools${RST}\n"
 python3 "${REPO_ROOT}/scripts/check_sift_tools.py" 2>/dev/null | sed -n '1,13p' || true
 
 # Keep the per-step logs around if anything failed or warned, so the paths
@@ -344,11 +347,8 @@ printf "\n${BOLD}Done.${RST}"
 printf "\n"
 
 # ---- external benchmark images: offer to download now ----------------------
-# External (full-disk public images) is a first-class half of the benchmark,
-# not an afterthought. A fresh install usually means you intend to test, and the
-# images aren't huge — so offer to pull them all now. Pressing 'y' finishes
-# SETUP (download + the images sit ready under datasets/); it does NOT run any
-# analysis. Pressing 'n' just ends here; you can fetch them later.
+# Benchmark images are optional. Downloading them does not run analysis.
+# A prepared evidence directory can be checked without these datasets.
 _DATASETS_DIR="${REPO_ROOT}/datasets"
 _EXT_GB="13.1"   # cfreds 5.0 + hadi 2.9 + m57 5.2 (approx)
 # Show current free space on the target filesystem.
@@ -369,22 +369,20 @@ if [[ "${_dl_ans}" =~ ^[Yy]$ ]]; then
   printf "\n  Downloading external images to %s ...\n" "${_DATASETS_DIR}"
   python3 -m scripts.eval.download all "${_DATASETS_DIR}" || \
     printf "  ${YEL}Download had issues; rerun: python3 -m scripts.eval.download all datasets/${RST}\n"
-  printf "  ${GRN}Setup complete.${RST} Images are staged; run a benchmark when ready.\n"
+  printf "  Review the download output before running a benchmark.\n"
 fi
 
-# ---- how to run: api key + the four benchmark entry points -----------------
-printf "\n${BOLD}Run a benchmark${RST}\n"
-printf "  First, set your API key (live mode):\n"
-printf "    ${DIM}export ANTHROPIC_API_KEY='sk-ant-...'${RST}\n\n"
-printf "  Then pick one:\n"
-printf "    ${BOLD}demo${RST}     ${DIM}python3 -m scripts.eval.demo${RST}\n"
-printf "             deterministic taster — no key, proves the rig stands up.\n"
-printf "    ${BOLD}self${RST}     ${DIM}python3 -m scripts.eval.self     --models claude-haiku-4-5-20251001${RST}\n"
-printf "             8 bundled cases with ready evidence (fast, no images).\n"
-printf "    ${BOLD}external${RST} ${DIM}python3 -m scripts.eval.external --models claude-haiku-4-5-20251001${RST}\n"
-printf "             full-disk public images (downloads + adapts if missing).\n"
-printf "\n  Multiple models? Append them: ${DIM}--models claude-haiku-4-5-20251001 claude-sonnet-4-6 claude-opus-4-8${RST}\n"
-printf "  Results: ${DIM}out/benchmarks/SUMMARY.md${RST} (latest) + ${DIM}HISTORY.md${RST} (trend over time)\n\n"
+# ---- start with the operator's own evidence -------------------------------
+printf "\n${BOLD}Check a prepared evidence directory${RST}\n"
+printf "  Run from the repository root. Replace the example path with your own.\n"
+printf "  ${DIM}python3 analyze.py --evidence /path/to/evidence --preflight${RST}\n"
+printf "  Preflight is local and requires no API key.\n"
+printf "  Read docs/investigations.md before enabling --live. It sends input\n"
+printf "  to the model provider and may incur charges.\n\n"
+printf "${BOLD}Optional sample evaluations${RST}\n"
+printf "  Offline demo: ${DIM}python3 -m scripts.eval.demo${RST}\n"
+printf "  List cases:   ${DIM}python3 analyze.py --list${RST}\n"
+printf "  See scripts/eval/README.md for API-backed sample benchmarks.\n\n"
 
 # ---- persistent shell aliases (idempotent) ---------------------------------
 # dfir-pull = pull latest; dfir-auth = show oauth/api credential status.

@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """
-check_sift_tools.py — report which SIFT adapter tools are actually runnable.
+check_sift_tools.py — report which external tools are available on this host.
 
-The 25 SIFT adapters each shell out to an external binary (yara, vol,
-MFTECmd, ...). When a binary is missing the adapter raises
-SiftToolNotFoundError at call time; the native dfir_mcp tools still work.
-healthcheck.py only confirms the adapters are *registered* (73 tools), not
-that their backing binaries are *installed*. This script closes that gap: it
-runs the adapters' own resolver (`_which`, honoring the DFIR_*_BIN env
-overrides) for every tool and prints a clear available / missing table, so
-you know before a run which adapters will actually execute.
-
-It does not just check PATH — it calls the exact same resolution each adapter
-uses, so an env override like DFIR_YARA_BIN=/opt/yara is reflected correctly.
+The adapters call external programs. Use this report to check binary
+resolution before an investigation. The health check summarizes availability.
+This command lists each binary and honors the same environment overrides as
+the adapters. A resolved path does not establish that a tool can process a
+particular input.
 
 Usage
 -----
@@ -20,8 +14,8 @@ Usage
   python3 scripts/check_sift_tools.py --json     # machine-readable
   python3 scripts/check_sift_tools.py --strict   # exit 1 if any tool missing
 
-Exit code is 0 by default (missing tools are informational, since native
-tools cover those analyses). With --strict, exit 1 when anything is missing.
+Missing binaries are informational by default. With --strict, a missing
+binary sets the exit code to 1.
 """
 from __future__ import annotations
 
@@ -101,7 +95,7 @@ def main() -> int:
             "all_available": available == total, "tools": results,
         }, indent=2))
     else:
-        print(f"SIFT adapter tool availability ({available}/{total} runnable)\n")
+        print(f"external adapter tool availability ({available}/{total} paths resolved)\n")
         print(f"{'TOOL':<22} {'STATUS':<12} BACKING BINARY / PATH")
         print("-" * 78)
         for r in results:
@@ -115,21 +109,17 @@ def main() -> int:
         print()
         missing = [r for r in results if not r["available"]]
         if missing:
-            print("Missing tools — the adapters below raise SiftToolNotFoundError")
-            print("until installed. Native dfir_mcp tools cover the same analyses,")
-            print("so the agent keeps working; these only add SIFT-toolchain parity.\n")
+            print("The following adapters require additional binaries.")
+            print("Native tools remain available. Check coverage for your artifact.\n")
             for r in missing:
                 print(f"  • {r['tool']:<18} powers: {r['powers']}")
             print()
-            print("Install on a SANS SIFT Workstation:")
-            print("  - Just re-run: bash scripts/install.sh")
-            print("    (idempotent — installs only what's missing: yara/vol/")
-            print("     plaso via apt+pip, EZ Tools staged into bin/zimmerman/")
-            print("     which the adapters auto-discover, no env vars needed)")
+            print("Set up optional tools on the analysis host.")
+            print("  - Review the full setup steps in scripts/install.sh.")
             print("  - Or point an env var at an existing binary, e.g.")
             print("    export DFIR_YARA_BIN=/usr/local/bin/yara")
         else:
-            print("All SIFT adapter tools are runnable. Every sift_* tool will execute.")
+            print("All listed binary paths resolved. No adapter was executed.")
 
     return 1 if (args.strict and available < total) else 0
 

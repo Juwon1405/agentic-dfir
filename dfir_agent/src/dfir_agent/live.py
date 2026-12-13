@@ -31,17 +31,16 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 
-
 # ---------------------------------------------------------------------------
 # Playbook loading — architecture-first, NOT a hardcoded prompt.
 #
 # The investigation methodology the agent follows is a versioned artifact in
 # dfir_playbook/, not a string baked into this file. We load the latest
 # senior-analyst playbook YAML at runtime and render its phase sequence into
-# the system prompt. Operators tune the playbook (or point --playbook at their
-# own) without editing Python; the agent always reflects the current playbook.
+# the system prompt. Operators can edit the YAML file for their
+# sample runs without changing the Python loop.
 # If the file or pyyaml is unavailable we fall back to a minimal built-in
-# sequence so the agent still runs, but the YAML is the source of truth.
+# sequence for the lower-level loop. Investigations use investigation.yaml.
 # ---------------------------------------------------------------------------
 _PLAYBOOK_DIR = Path(__file__).resolve().parents[3] / "dfir_playbook"
 
@@ -78,7 +77,7 @@ def _render_playbook(path: Path | None) -> str:
         return fallback
     try:
         pb = yaml.safe_load(path.read_text()) or {}
-    except Exception:
+    except (OSError, yaml.YAMLError, UnicodeError):
         return fallback
     seq = pb.get("sequence") or []
     if not seq:
@@ -105,9 +104,9 @@ def _render_playbook(path: Path | None) -> str:
     # carry the two cross-cutting rules the methodology always enforces
     lines += [
         "",
-        "Across every phase: form competing hypotheses, CROSS-VALIDATE across "
+        ("Across every phase: form competing hypotheses, CROSS-VALIDATE across "
         "data sources, never smooth over a CONTRADICTION, and make EVERY "
-        "finding reference at least one tool call.",
+        "finding reference at least one tool call."),
     ]
 
     # Domain classification guidance — general technique-mapping knowledge a
@@ -115,9 +114,9 @@ def _render_playbook(path: Path | None) -> str:
     # it discovers to the right ATT&CK technique.
     guidance = pb.get("classification_guidance") or {}
     if guidance:
-        glines = ["", "Technique-classification guidance (apply when you map "
-                  "what you find to ATT&CK):"]
-        for tactic, rules in guidance.items():
+        glines = ["", ("Technique-classification guidance (apply when you map "
+                  "what you find to ATT&CK):")]
+        for rules in guidance.values():
             for r in (rules or []):
                 txt = " ".join(str(r.get("rule", "")).split())
                 if txt:
@@ -136,7 +135,7 @@ PLAYBOOK_BLOCK = _render_playbook(PLAYBOOK_PATH)
 _ANTHROPIC_AVAILABLE = False
 _MCP_AVAILABLE = False
 try:
-    import anthropic  # noqa: F401
+    import anthropic
     _ANTHROPIC_AVAILABLE = True
 except ImportError:
     pass
@@ -234,6 +233,13 @@ def _messages_create(client, *, model: str, **params):
         params["temperature"] = TEMPERATURE
     try:
         return client.messages.create(model=model, **params)
+    except TypeError as exc:
+        # Some SDKs reject this keyword before serializing the request.
+        if "unexpected keyword argument 'temperature'" not in str(exc) or "temperature" not in params:
+            raise
+        _NO_TEMPERATURE_MODELS.add(model)
+        params.pop("temperature")
+        return client.messages.create(model=model, **params)
     except anthropic.BadRequestError as e:
         if "temperature" in str(e).lower() and "temperature" in params:
             _NO_TEMPERATURE_MODELS.add(model)
@@ -254,13 +260,13 @@ Your toolkit has TWO layers:
 
   1. Native pure-Python tools (e.g. get_amcache, extract_mft_timeline,
      parse_prefetch, parse_unified_log, parse_auditd_log). These run
-     without external dependencies and always work.
+     without the optional command-line tools. Check the input format first.
 
-  2. SIFT Workstation tool adapters (prefix `sift_`). These wrap the
-     canonical SIFT toolchain — Volatility 3, MFTECmd, EvtxECmd, PECmd,
+  2. Optional external adapters (prefix `sift_`). These include
+     Volatility 3, MFTECmd, EvtxECmd, PECmd,
      RECmd, AmcacheParser, YARA, Plaso. Use these when you need their
      specific capability (e.g. memory forensics, batch ASEP enumeration,
-     YARA matching). If a SIFT binary is missing, the adapter raises
+     YARA matching). If a required binary is missing, the adapter raises
      SiftToolNotFoundError — fall back to the native tool covering the
      same artifact (e.g. native get_amcache instead of sift_amcacheparser_parse).
 
@@ -412,17 +418,24 @@ class LiveRunState:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    response_model: str | None = None
+    stop_reason: str | None = None
+
+
+class InvestigationAborted(RuntimeError):
+    """Stop when the run cannot enforce an investigation boundary."""
 
 
 async def _run_with_real_claude(prompt: str, state: LiveRunState,
                                  model: str, anthropic_tools: list[dict],
-                                 session) -> str:
+                                 session, *, client=None, system_prompt=SYSTEM_PROMPT) -> str:
     """Drive the conversation with the real Anthropic API.
 
     Uses the configured Anthropic credential source from dfir_agent.auth.
     """
-    from .auth import build_anthropic_client
-    client, _auth_mode = build_anthropic_client(model)
+    if client is None:
+        from .auth import build_anthropic_client
+        client, _auth_mode = build_anthropic_client(model)
     if client is None:
         raise RuntimeError("No Anthropic credentials available.")
 
@@ -452,13 +465,15 @@ async def _run_with_real_claude(prompt: str, state: LiveRunState,
             # tool so the cached prefix spans system + every tool.
             system=[{
                 "type": "text",
-                "text": SYSTEM_PROMPT,
+                "text": system_prompt,
                 "cache_control": {"type": "ephemeral"},
             }],
             tools=_with_cache_breakpoint(anthropic_tools),
             messages=state.messages,
         )
 
+        state.response_model = getattr(resp, "model", None) or model
+        state.stop_reason = getattr(resp, "stop_reason", None)
         # Accumulate per-iteration token usage so the operator can see the
         # full cost (and cache-hit ratio) at end of run. Each field falls
         # back to 0 when the API response omits it (older SDK versions or
@@ -498,19 +513,23 @@ async def _run_with_real_claude(prompt: str, state: LiveRunState,
             })
             try:
                 mcp_result = await session.call_tool(tu.name, tu.input)
+                failed = bool(getattr(mcp_result, "isError", False))
                 result_text = mcp_result.content[0].text \
                     if mcp_result.content else "{}"
                 # Hybrid-architecture guardrail: cap oversized results so a
                 # single huge dump can't blow the context window or invite
                 # the model to hallucinate over a wall of raw rows.
                 result_text = _truncate_tool_result(result_text)
-            except Exception as e:
-                result_text = json.dumps({"error": type(e).__name__,
-                                          "detail": str(e)[:300]})
+            except InvestigationAborted:
+                raise
+            except Exception as e:  # noqa: BLE001 - SDK tool failures become structured results
+                failed = True
+                result_text = json.dumps({"error": type(e).__name__})
             tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": tu.id,
                 "content": result_text,
+                **({"is_error": True} if failed else {}),
             })
 
         state.messages.append({"role": "user", "content": tool_results})
@@ -527,9 +546,8 @@ async def _run_with_real_claude(prompt: str, state: LiveRunState,
             "You have reached the investigation step limit. Do NOT request any "
             "more tools. Based on the evidence you have already collected in "
             "this conversation, produce your final analysis now as the "
-            "'REPORT:' JSON block specified in your instructions (findings "
-            "array with id/title/severity/mitre_tactics, plus timeline, "
-            "attack_chain, and remediation). Report only what the evidence so "
+            "'REPORT:' JSON block in the exact format in your system "
+            "instructions. Report only what the evidence so "
             "far supports."
         ),
     })
@@ -539,13 +557,15 @@ async def _run_with_real_claude(prompt: str, state: LiveRunState,
         max_tokens=16384,
         system=[{
             "type": "text",
-            "text": SYSTEM_PROMPT,
+            "text": system_prompt,
             "cache_control": {"type": "ephemeral"},
         }],
         # No tools on the synthesis turn: force a text REPORT, not another
         # tool call.
         messages=state.messages,
     )
+    state.response_model = getattr(final_resp, "model", None) or model
+    state.stop_reason = getattr(final_resp, "stop_reason", None)
     usage = getattr(final_resp, "usage", None)
     if usage is not None:
         state.input_tokens += getattr(usage, "input_tokens", 0) or 0
@@ -597,7 +617,7 @@ async def _run_with_mock_claude(prompt: str, state: LiveRunState,
             result_text = mcp_result.content[0].text \
                 if mcp_result.content else "{}"
             result = json.loads(result_text)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - SDK tool failures become structured results
             result = {"error": type(e).__name__, "detail": str(e)[:300]}
             result_text = json.dumps(result)
 
@@ -640,6 +660,23 @@ async def _run_with_mock_claude(prompt: str, state: LiveRunState,
     })
 
 
+def _mcp_environment() -> dict[str, str]:
+    """Forward only paths needed by the parser and installed tool adapters."""
+    allowed = {
+        "PATH", "DFIR_EVIDENCE_ROOT", "DFIR_DERIVED_ROOT",
+        "DFIR_AMCACHEPARSER_BIN", "DFIR_EVTXECMD_BIN", "DFIR_LOG2TIMELINE_BIN",
+        "DFIR_MFTECMD_BIN", "DFIR_PECMD_BIN", "DFIR_PSORT_BIN", "DFIR_RECMD_BIN",
+        "DFIR_VOLATILITY3_BIN", "DFIR_YARA_BIN",
+    }
+    env = {k: v for k, v in os.environ.items() if k in allowed}
+    source = Path(__file__).resolve().parents[3]
+    env["PYTHONPATH"] = os.pathsep.join(
+        str(source / p / "src") for p in ("dfir_mcp", "dfir_corr")
+    )
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
 async def live_run(case: str, out_dir: str, prompt: str,
                    model: str, max_iter: int, dry_run: bool) -> int:
     state = LiveRunState(
@@ -648,15 +685,15 @@ async def live_run(case: str, out_dir: str, prompt: str,
     state.out_dir.mkdir(parents=True, exist_ok=True)
 
     if not _MCP_AVAILABLE:
-        print("ERROR: mcp package not installed. pip install \"mcp<2\"", file=sys.stderr)
+        print("ERROR: mcp package not installed. pip install \"mcp>=1.30.0,<2\"", file=sys.stderr)
         return 2
 
     # Decide mode early so we can print a banner.
     # Live mode is available when a configured credential source exists.
     try:
         from .auth import has_any_credentials
-        _have_creds = has_any_credentials()
-    except Exception:
+        _have_creds = not dry_run and has_any_credentials()
+    except (ImportError, OSError, ValueError):
         _have_creds = bool(os.environ.get("ANTHROPIC_API_KEY"))
     use_real = _have_creds and not dry_run
     if use_real and not _ANTHROPIC_AVAILABLE:
@@ -670,7 +707,7 @@ async def live_run(case: str, out_dir: str, prompt: str,
     server_params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "dfir_mcp.server_stdio"],
-        env={**os.environ},
+        env=_mcp_environment(),
     )
 
     async with AsyncExitStack() as stack:

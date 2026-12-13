@@ -1,32 +1,31 @@
 # About the name
 
-This page explains what the name Agentic-DFIR says, why the "Agentic" prefix is there, and the four-phase plan the name is designed to outlast: the current release is the DFIR phase, and the later phases build on the same read-only, audit-chained core. The shipped-versus-planned detail for each phase lives in [`roadmap.md`](./roadmap.md); this page is about the naming and the direction.
+The [project roadmap](./roadmap.md) distinguishes the current analysis
+workflow from possible future work.
 
 ## What the name says
 
-The name is literal. **Agentic** says how the system works: an autonomous, iterative, auditable loop rather than a prompt wrapper. **DFIR** says what it works on: digital forensics and incident response. Put together, Agentic-DFIR is an agentic system for digital forensics and incident response — nothing in the name needs decoding.
-
-The name makes no claim on its own — the guarantees do: a read-only MCP tool surface, a SHA-256-chained audit trail behind every finding, and a correlation layer that flags contradictions as `UNRESOLVED` instead of smoothing them over. Those guarantees are enumerated in [`overview.md`](./overview.md#architectural-guarantees).
+DFIR stands for digital forensics and incident response. Agentic-DFIR
+focuses on examining collected artifacts and reviewing claims about them.
 
 ## Why "Agentic"?
 
-The "Agentic" prefix is a deliberate signal that this is not a wrapper around an LLM, not a single-shot tool, and not a chatbot. It is:
-
-- **Autonomous** within a tightly typed boundary
-- **Iterative** with hypothesis revision and confidence tracking
-- **Auditable** end to end via SHA-256 chains
-
-The word "agentic" is industry shorthand for "the agent is the unit of work, not the prompt." That matches what this project is.
+A model decides which forensic tool to call next based on the available
+evidence. It can follow a lead, check a second source or flag a gap. The
+server limits which operations the model can request. An analyst decides
+what conclusions the records support.
 
 ## The four-phase plan
 
-Agentic-DFIR begins as an *agentic DFIR* assistant. The current release is the DFIR phase. Later phases build on the same read-only, audit-chained core.
+Project phases describe the problem being addressed. The software version
+and the playbook revision have separate numbering.
 
 ### Phase 1 (current) — Agentic DFIR
 
-Senior-analyst reasoning encoded as architecture across forensic artifacts. The typed `dfir-mcp` surface (native pure-Python + SIFT Workstation adapters) covers broad MITRE ATT&CK enterprise tactic coverage. Verified by the test suite (run `pytest` on a fresh clone) and the bundled [IP-KVM](./case-ip-kvm.md) and [PtH-timestomp](./case-pth-timestomp.md) case studies.
-
-Phase 1 includes the [agentic-dfir-collector-adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter), which converts Velociraptor offline-collector output into the `evidence_root` layout that Agentic-DFIR reads. The step-by-step Phase 1 rollout (1.0 cold workflow through 1.7 handover pack) is tabulated in [`roadmap.md`](./roadmap.md).
+The [investigation workflow](./investigations.md) in the 3.0.0 source tree
+starts with a local evidence check. Live analysis can use a second model
+to challenge the proposed findings. The [collection adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter)
+is an optional companion for preparing artifacts.
 
 ### Phase 2 — Agentic Detection Engineering
 
@@ -61,7 +60,7 @@ Once the detection-and-response loop works, the same patterns extend to broader 
 
 ## Independence
 
-This project is independent and personal. It is built outside any employer relationship; see the author section of the [project README](../README.md#author).
+See the [author information](../README.md#author) for this personal project.
 
 ## See also
 

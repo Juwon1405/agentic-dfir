@@ -1,93 +1,57 @@
 # Roadmap
 
-This page is the honest version of "where is Agentic-DFIR going". It is
-structured as four phases. Phase 1 is the shipped release line and is
-documented here in operator's-eye detail: what shipped, in which versions, what
-is still open, and what was deferred by design. Phases 2–4 are not promises;
-they are the directions the architecture was built to support. The page also
-lists the companion repositories, what is explicitly *not* on the roadmap, and
-how to influence it.
-
-Later phases build on the same read-only, audit-chained core.
+Version 3.0.0 focuses on investigations using prepared evidence. This source
+tree contains the new workflow. See the [migration guide](./migration-v3.md)
+for changes to commands and report readers. The historical release table
+below records earlier versions.
 
 ## At a glance
 
-| Phase | Focus | Status | Window |
-|:---:|---|:---:|:---:|
-| **[Phase 1](#phase-1--agentic-dfir)** | Agentic DFIR — investigate one case end-to-end | **Shipped** | v1.x / v2.x |
-| [Phase 2](#phase-2--agentic-detection-engineering) | Agentic detection engineering — Sigma synthesis, coverage-gap reasoning | Spec phase | ~Q3 2026 (estimate) |
-| [Phase 3](#phase-3--agentic-soc) | Agentic SOC — supervised triage + response orchestration | Design only | ~Q1 2027 (estimate) |
-| [Phase 4](#phase-4--broader-agentic-security) | Broader agentic security — vuln management, compliance, adversary emulation | Direction only | 2027+ (estimate) |
+| Phase | Focus | Status |
+|---|---|---|
+| [Phase 1](#phase-1--agentic-dfir) | Examine collected evidence and review individual findings | Earlier releases and version 3.0.0 |
+| [Phase 2](#phase-2--agentic-detection-engineering) | Examine gaps in detection coverage | Proposal |
+| [Phase 3](#phase-3--agentic-soc) | Explore supervised triage and response | Design |
+| [Phase 4](#phase-4--broader-agentic-security) | Explore other security workflows | Possible direction |
 
-The quarter windows are estimates, not commitments.
-
-**Phase 1 is the shipped release line.** Every architectural guarantee made in
-Phase 1 (read-only MCP boundary, audit chain, contradiction enforcement, path
-safety) propagates unchanged into later phases. Forking the playbook cannot
-loosen them.
-
----
+The phase numbers describe areas of work. They are separate from software
+versions and playbook versions. Future phases have no committed delivery date.
 
 ## Phase 1 — Agentic DFIR
 
-Phase 1 is the shipped release line — the v1.x and v2.x versions. It is
-*architecturally* complete and *empirically* validated against three public
-DFIR datasets. Phase 1 is the foundation everything else builds on — every
-architectural guarantee made here propagates unchanged into Phase 2, 3, and 4.
-
 ### In one sentence
 
-> Phase 1 is the **agentic DFIR** layer — the autonomous reasoning loop that
-> takes a single forensic case end-to-end with an architecturally enforced
-> read-only boundary, an audit chain that survives reboot, and a contradiction
-> handler that cannot be smoothed over.
+An analyst can check a collection locally, run a model against its artifacts
+and ask a second model to challenge individual claims.
 
 ### What "agentic DFIR" means in Phase 1
 
-The agent investigates a single forensic case end-to-end. It loads the
-senior-analyst playbook, walks the ten phases (volatility → initial access
-triage → timeline → anomaly surfacing → hypothesis formation → kill chain
-assembly → contradiction handling → attribution → recovery-denial check →
-finding emission), and produces a courtroom-grade report where every claim
-cites the audit ID of the MCP call that produced it.
-
-Phase 1 is *offline-first*. The agent runs on mounted evidence, not live
-hosts. Live response (`agentic SOC`) is explicitly Phase 3.
+The [investigation workflow](./investigations.md) starts with a directory.
+Preflight reports file metadata locally. With explicit authorization, live
+analysis sends the inventory, lead, tool results and proposed findings to
+the model provider. The analyst chooses two distinct model IDs or explicitly
+requests unreviewed candidates.
 
 ### The architectural guarantees (cannot be loosened by any future Phase)
 
-Phase 1 is architecturally complete because these five guarantees hold in
-code, not in prompt text:
+- **Tool access.** Models choose from the read-only MCP functions. The operator
+  must mount evidence read-only and keep results separate.
+- **Citations.** The controller checks a quoted excerpt against the result
+  visible to that model. A valid excerpt can still be misleading.
+- **Review.** The reviewer sees proposed claims and must use its own evidence
+  references. A dispute, missing evidence or failed citation leaves the claim
+  unresolved.
+- **Audit.** Each role has its own call log and hash chain. Preserve a trusted
+  digest separately. See the [threat model](./threat-model.md).
 
-- **The MCP boundary is real, not promised.** The 73-tool typed forensic
-  function surface on the wire (48 native pure-Python + 25 SIFT adapters) is
-  the whole available action space. Anything outside this surface
-  (`execute_shell`, `write_file`, `mount`, `eval`) raises `ToolNotFound`
-  regardless of what the prompt says. Asserted by a bypass suite that runs on
-  every commit.
-- **The audit chain is tamper-evident.** Every MCP call is hashed and chained
-  with SHA-256; a tamper breaks the chain. 50 threads × 20 calls = 1000-entry
-  chain verified concurrent-safe via `threading.Lock()` (v0.4.1 fix).
-- **Path safety is fuzz-tested.** `_safe_resolve` rejects `../`, null bytes,
-  absolute escapes, paths >1024 chars. Reuses Linux kernel's `realpath()`
-  semantics.
-- **Contradictions cannot be smoothed over.** `dfir-corr` flags `UNRESOLVED`
-  when two artifacts disagree (e.g. MFT $SI < $FN by 11 seconds → timestomp
-  pre-existed alert window). Unresolved contradictions are carried into
-  `report.json` under `unresolved`; a finding cannot silently drop them.
-- **Findings cite their evidence.** Every finding carries the `audit_id`s of
-  the MCP calls that produced it, so any claim can be traced back to the
-  logged call with `python3 -m dfir_audit trace <audit.jsonl> <finding_id>`.
-  v3 additionally requires an [ADS template](../dfir_playbook/README.md).
-
-These five guarantees are the load-bearing architecture for **all four
-phases**. Phase 2 / 3 / 4 are *extensions*, not replacements.
+The sample studies below describe the original evaluation paths. Historical
+results do not measure the accuracy of the two-model workflow.
 
 ### Phase 1 deliverables (Done)
 
 #### Core architecture
 
-- The typed forensic function surface (native + SIFT adapters) across
+- The typed forensic function surface (native + external adapters) across
   **broad MITRE ATT&CK enterprise tactic coverage** (10 of 12 in-scope
   tactics; TA0009 Collection and full TA0011 C2 are Phase-2, though
   `detect_dns_tunneling` already adds DNS-tunneling C2 indicators)
@@ -121,17 +85,19 @@ and Control) and TA0009 (Collection) are the two tactics deferred to Phase 2
 rule yet). The per-tactic table is in
 [Platform support](./platform-support.md).
 
-#### Methodology — three playbook versions, each layer adds discipline
+#### Investigation and sample playbooks
 
-| Playbook | Lines | Status |
-|---|:---:|---|
-| `senior-analyst-v1.yaml` | 133 | Quick-demo baseline |
-| `senior-analyst-v2.yaml` (2026-04-30) | 845 | Methodology baseline (Mandiant + Bianco + Diamond + 25 references) |
-| **`senior-analyst-v3.yaml`** (2026-05-01) | **1238** | **Default. Industrialization release** — adds Palantir ADS + MaGMa UCF + TaHiTI hunt cycle + Bianco HMM. 42 references. |
+[`investigation.yaml`](../dfir_playbook/investigation.yaml) defines the roles
+for `analyze.py --evidence DIR --live`. See the [investigation guide](./investigations.md).
+Sample evaluations use the following senior-analyst series.
 
-Line counts are read from the shipped files.
+| Playbook | Use |
+|---|---|
+| `senior-analyst-v1.yaml` | Introductory sample |
+| `senior-analyst-v2.yaml` | Methodology baseline |
+| `senior-analyst-v3.yaml` | Default for sample evaluation. Includes JSON Lines and targeted Sigma checks in the anomaly phase. |
 
-- **v2** synthesizes Mandiant M-Trends 2026, Targeted Attack Lifecycle, SANS
+- **v2** synthesizes Mandiant M-Trends 2026, Targeted Attack Lifecycle,
   PICERL, Lockheed Kill Chain, Bianco Pyramid of Pain + HMM, Diamond Model,
   MITRE ATT&CK v16, F3EAD, NIST SP 800-61/86/150, DFIR Report case studies,
   CISA #StopRansomware advisories, and field practice from Metcalf, Edwards,
@@ -145,25 +111,21 @@ Line counts are read from the shipped files.
   awesome-soc, awesome-incident-response, awesome-threat-detection,
   ThreatHunter-Playbook, Atomic Red Team, Sigma schema, *Crafting the InfoSec
   Playbook*, plus external Yamato Security references (Hayabusa,
-  EnableWindowsLogSettings) cited as third-party prior art only. **v3 is the
-  default playbook.** Runtime activation of the four scaffolds in
+  EnableWindowsLogSettings) cited as third-party prior art only. **The sample evaluator uses the senior-analyst v3 playbook.** Runtime activation of the four scaffolds in
   `dfir_agent` / `dfir_corr` is open work: the v3 keys `ads_template`,
   `magma_ucf`, `hunt_cycle` and `hunting_maturity_model` are data the agent
-  reads, and v2's ten-phase sequence remains the runtime path.
+  reads. The senior-analyst sequence applies to sample evaluation.
 
 See [dfir-playbook](../dfir_playbook/README.md) for the deep dive.
 
 #### Validation
 
-- The full pytest suite passes on a fresh clone with the documented
-  dependencies installed (CI matrix: Python 3.10 – 3.13); run `pytest` for the
-  current count
-- Dedicated bypass tests assert `ToolNotFound` for forbidden operations
-- The bundled demo (`bash examples/demo-run.sh`) runs deterministically with
-  no API key in about 5 seconds
-- Two reproducible case-study walkthroughs:
-  - [Case: IP-KVM remote-hands compromise](./case-ip-kvm.md)
-  - [Case: Pass-the-Hash with timestomp](./case-pth-timestomp.md)
+- Run [the test suite](../tests/README.md) with the documented dependencies.
+- The investigation tests use synthetic input and scripted model responses.
+  See [the offline check](./investigations.md#read-a-run).
+- The [offline demo](./QUICKSTART.md#offline-demo) tests the scripted sample analyst.
+- The [IP-KVM case](./case-ip-kvm.md) and [timestamp case](./case-pth-timestomp.md)
+  illustrate sample investigations.
 
 #### Documentation
 
@@ -180,7 +142,7 @@ See [dfir-playbook](../dfir_playbook/README.md) for the deep dive.
 
 ### Implemented end-to-end — the full typed read-only MCP surface, all callable from Claude Code live mode
 
-The 48 native functions ship in five modules of `dfir_mcp`. Each function's
+The `dfir_mcp` package provides native forensic functions. Each function's
 purpose, inputs and output shape are in the
 [MCP function catalog](./mcp-function-catalog.md); this table only records
 where each group lives.
@@ -193,6 +155,7 @@ where each group lives.
 | MITRE ATT&CK gap-fillers | `dfir_mcp/__init__.py` | `detect_credential_access`, `detect_ransomware_behavior`, `detect_defense_evasion`, `detect_discovery` |
 | Browser, downloads, exfiltration | `dfir_mcp/__init__.py` | `parse_browser_history`, `analyze_downloads`, `correlate_download_to_execution`, `detect_exfiltration` |
 | macOS artifacts (unified log, KnowledgeC, FSEvents) | `dfir_mcp/__init__.py` | `parse_unified_log`, `parse_knowledgec`, `parse_fsevents` |
+| JSON Lines event exports | `dfir_mcp/_jsonl.py` | `parse_jsonl_events` |
 | Linux text logs and shell history (v0.7.1) | `dfir_mcp/__init__.py` | `parse_linux_text_log`, `parse_linux_shell_history` |
 | Cross-artifact reasoning | `dfir_mcp/__init__.py` | `correlate_events` (Python proximity join — USB ↔ logon, contradiction flagging), `correlate_timeline` (**DuckDB-backed cross-source join at scale** — N event sources, time-proximity join, KVM-precedes-logon pattern, hardened user-rule ON-clause) |
 | Linux + macOS expansion (v0.4) | `dfir_mcp/_v04_expansion.py` | `parse_auditd_log`, `parse_systemd_journal`, `parse_bash_history`, `parse_launchd_plist` |
@@ -200,10 +163,10 @@ where each group lives.
 | macOS quarantine + Linux cron + DNS tunneling (v0.6.1) | `dfir_mcp/_v06_macos_linux.py` | `parse_macos_quarantine`, `parse_linux_cron_jobs`, `detect_dns_tunneling` |
 | Sigma matcher (v1.1.0) | `dfir_mcp/_v07_sigma.py` | `match_sigma_rules` |
 
-**SIFT Workstation adapters (25)** *(`dfir_mcp/sift_adapters/`)* — 12
+**external adapters (25)** *(`dfir_mcp/sift_adapters/`)* — 12
 Volatility 3, 9 Eric Zimmerman (MFTECmd / EvtxECmd / PECmd / RECmd /
 AmcacheParser), 2 YARA, 2 Plaso. The per-adapter table is in
-[SIFT adapter layer](./sift-adapter-layer.md). All 25 share the same
+[External adapter layer](./sift-adapter-layer.md). All 25 share the same
 architectural guarantees as the native layer — read-only `EVIDENCE_ROOT`
 inputs, persistent derived artifacts constrained to `DFIR_DERIVED_ROOT` when a
 tool must write one (Plaso storage), subprocess timeout, SHA-256 of inputs and
@@ -214,16 +177,19 @@ when a binary is absent.
 
 | Component | What it does |
 |---|---|
+| `analyze.py --evidence DIR` | Local preflight, optional live analysis and review, separate audit logs per role. |
 | `dfir_agent` (CLI) | Iteration controller, hypothesis tracker, self-correction loop, `--max-iterations` hard cap, `deterministic` and `live` modes |
 | `dfir_audit` (CLI) | SHA-256-chained JSONL logger; `verify / lookup / trace / summary` subcommands; thread-safe under concurrent writers |
 | `dfir_mcp.server_stdio` | **JSON-RPC 2.0 MCP stdio server** — `claude mcp add agentic-dfir -s user -- python3 -m dfir_mcp.server_stdio` |
-| `dfir_playbook/senior-analyst-v3.yaml` | **Recommended** — ten-phase senior-analyst methodology with ADS + MaGMa + TaHiTI + HMM industrialization. v2 (methodology baseline) and v1 (quick demo) also bundled. |
+| `dfir_playbook/investigation.yaml` | Shared evidence rules and separate analyst and reviewer instructions. |
+| `dfir_playbook/senior-analyst-v3.yaml` | **Sample evaluation** — ten-phase senior-analyst methodology with ADS + MaGMa + TaHiTI + HMM industrialization. v2 (methodology baseline) and v1 (quick demo) also bundled. |
 | `dfir_corr/` (extracted package) | Standalone cross-artifact JOIN engine — DuckDB `:memory:`, 9-rule operator-tunable pack. Imports cleanly without `dfir_mcp`. The dfir_mcp wrappers delegate here for backwards-compat MCP wire surface. |
 
 ### Phase 1 rollout roadmap
 
-The Agentic-DFIR Phase 1 deliverables are split across this repository and
-the companion adapter:
+The following table preserves the earlier rollout plan across the analysis
+project and the companion adapter. “Next” records the priorities at that
+time. The current investigation workflow consumes prepared evidence.
 
 | Step | Deliverable | Status |
 |---|---|---|
@@ -247,14 +213,12 @@ job.
 | **[agentic-dfir-collector-adapter](https://github.com/Juwon1405/agentic-dfir-collector-adapter)** | *Phase 1.3 — current.* Converts Velociraptor offline-collector ZIPs into the `evidence_root` layout this engine reads. Seeds the chain-of-custody (`manifest.json` + SHA-256 index). | MIT |
 | **[yushin-mac-artifact-collector](https://github.com/Juwon1405/yushin-mac-artifact-collector)** *(archived)* | Single-file bash collector for macOS hosts that cannot run Velociraptor. Supply-chain IOC patterns ported into `dfir_mcp._v05_supply_chain`. | MIT |
 
-**Collection layer is intentionally not part of this repo.** Velociraptor
-(Win / Linux / Mac, [docs](https://docs.velociraptor.app/)) is the recommended
-collector; the adapter above handles the layout glue. The collect → adapt →
-analyze workflow is in the [Operator guide](./operator-guide.md).
+Collection and archive conversion run separately. See the
+[operator guide](./operator-guide.md) for input preparation.
 
 ### Versions shipped during Phase 1
 
-Dates follow [`CHANGELOG.md`](../CHANGELOG.md).
+These entries describe earlier releases. See the [changelog](../CHANGELOG.md) for version history.
 
 | Date | Version | Highlight |
 |---|---|---|
@@ -265,7 +229,7 @@ Dates follow [`CHANGELOG.md`](../CHANGELOG.md).
 | 2026-04-30 | **Playbook v2** (v0.4.2) | 845-line methodology release |
 | 2026-05-01 | **Playbook v3** | Industrialization release — Palantir ADS + MaGMa + TaHiTI + HMM |
 | 2026-05-01 | Playbook v3 patch | Yamato Security external references added to v3 (no separate v3.1 file; refs merged into `senior-analyst-v3.yaml`) |
-| 2026-05-02 | **v0.5** | SIFT Workstation tool adapter layer → 60 functions (35 native + 25 SIFT) |
+| 2026-05-02 | **v0.5** | external adapter layer → 60 functions (35 native + 25 external adapters) |
 | 2026-05-03 | v0.5.1 | Evergreen visuals + full-surface QA pass (counts removed from PNG identity) |
 | 2026-05-03 | **v0.5.2** | Defensive runtime guards + regression tests. `dfir_audit` JSON `default=str` consistency, `dfir_agent._report()` early-exit guard, `correlate_timeline` SQL-injection hardening |
 | 2026-05-09 | v0.5.3 | Evidence variants + methodology disclosure — noise-injected realistic variant of the bundled evidence (same IOCs at ~1:30 benign ratios) |
@@ -273,13 +237,14 @@ Dates follow [`CHANGELOG.md`](../CHANGELOG.md).
 | 2026-05-13 | **v0.6.0** | Supply-chain IOC sweep functions (litellm PyPI 2026-03, npm typosquat, preinstall hook abuse, credential file access) + agentic-dfir-collector-adapter |
 | 2026-05-14 | **v0.6.1** | macOS QuarantineV2 (T1204 download provenance) + Linux cron enumeration with attacker-pattern flagging (T1053.003) + DNS tunneling detection (T1071.004/T1568.002/T1572) — opens TA0011 Command and Control |
 | 2026-05-16 | **v0.7.0** | **case-11 supply-chain → ADCS ESC8 → DCSync → Golden Ticket** (12 findings; now `self-evaluation/case-08` after the v1.0.2 tiered layout) + every canonical evidence_root file enriched to native forensic-tool dump fidelity (EvtxECmd / Zeek conn.log / MFTECmd / PECmd / SBECmd / RECmd / Hindsight / systemd-journald / auditd / FSEventsParser / log show). 11 cases / 99 findings at that release |
-| 2026-05-16 | **v0.7.1** | Linux DFIR triplet (`parse_linux_text_log` + `parse_linux_shell_history`; `parse_linux_cron_jobs` already in v0.6.1). case-09 ground-truth function-name reconciliation. 47 native + 25 SIFT = 72 typed MCP tools, 32 of 36 expected functions implemented (89% coverage) |
+| 2026-05-16 | **v0.7.1** | Linux DFIR triplet (`parse_linux_text_log` + `parse_linux_shell_history`; `parse_linux_cron_jobs` already in v0.6.1). case-09 ground-truth function-name reconciliation. 47 native + 25 external adapters = 72 typed MCP tools, 32 of 36 expected functions implemented (89% coverage) |
 | 2026-06-05 | **v1.0.0** | First stable release — schema-validated MCP calls, measured case-01 baseline, full-suite QA. |
 | 2026-06-10 | **v1.0.1** | Evidence isolation via `DFIR_DERIVED_ROOT`, schema-validation hardening, cross-platform overhaul. |
 | 2026-06-11 | **v1.0.2** | The stable, efficient build — one-command `analyze.py` (live mode), self-contained tiered case studies (`self-evaluation/` + `external-evaluation/`, per-case `truth.json`), collector adapter `--source {zip,image}`. |
 | 2026-06-15 | **v1.1.0** | External evaluation first-class (self + external in one run), **Sigma detection pack v1**, playbook technique classification (IP-KVM / scheduled-task / Kerberos), whole-disk image support (`tsk_recover` at partition offsets), append-only history ledger. |
-| 2026-06-15 | **v1.2.0** | Sigma pack **v2 (11 rules)** — DCSync, Golden Ticket, ransomware shadow-copy deletion, web-shell creation, local account creation, Kerberoasting, AS-REP roasting, HID insertion, remote exec, event-log clearing — plus **model-aware authentication** (`dfir-auth`: Haiku → OAuth subscription, Sonnet/Opus → metered API), persistent install aliases (`dfir-pull`, `dfir-auth`), unified per-case ledger, case-02 ground-truth fix (Hadi #1 = Windows XAMPP; recall 0% → 60%). **73 typed MCP tools (48 native + 25 SIFT).** |
+| 2026-06-15 | **v1.2.0** | Sigma pack **v2 (11 rules)** — DCSync, Golden Ticket, ransomware shadow-copy deletion, web-shell creation, local account creation, Kerberoasting, AS-REP roasting, HID insertion, remote exec, event-log clearing — plus **model-aware authentication** (`dfir-auth`: Haiku → OAuth subscription, Sonnet/Opus → metered API), persistent install aliases (`dfir-pull`, `dfir-auth`), unified per-case ledger, case-02 ground-truth fix (Hadi #1 = Windows XAMPP; recall 0% → 60%). **73 typed MCP tools (48 native + 25 external adapters).** |
 | 2026-09-05 | **v2.0.0** | Project renamed to **Agentic-DFIR**: packages `dfir_audit` / `dfir_mcp` / `dfir_agent` / `dfir_corr` / `dfir_playbook` / `dfir_sigma`, `DFIR_*` environment variables, `dfir-*` CLI aliases. Major bump because import paths changed. |
+| 2026-12-14 | **v3.0.0** | Local preflight for prepared evidence, two-model review, separate audit chains, JSON Lines parsing and targeted Sigma checks. See the [migration guide](./migration-v3.md). |
 
 The bundled ground truth today is 11 cases (8 self-evaluation + 3
 external-evaluation), 94 findings, 102 MITRE technique references, 66 unique
@@ -299,7 +264,7 @@ what each release shipped at the time.
 |---|---|
 | Standalone `dfir_corr` cross-artifact JOIN engine (MFT ↔ memory process tree) | **Shipped in v0.7.1** — see [`dfir_corr/`](../dfir_corr/README.md) for the package and its unit tests |
 | Sigma rule matcher (`match_sigma_rules`) | **Shipped in v1.1.0** — matches parsed events against the [`dfir_sigma/`](../dfir_sigma/README.md) pack (11 rules) |
-| Native EVTX binary parser (drop EvtxECmd CSV sidecar requirement) | Phase 2 — currently `analyze_event_logs` consumes JSON exports; SIFT adapter `sift_evtxecmd_parse` covers the binary path |
+| Native EVTX binary parser (drop EvtxECmd CSV sidecar requirement) | Phase 2 — currently `analyze_event_logs` consumes JSON exports; external adapter `sift_evtxecmd_parse` covers the binary path |
 | Remaining NIST CFReDS parser gaps (F-CFR-006 / 008 / 009) | Phase 2 — open work, see the table above |
 | Multi-agent decomposition (Memory / Disk / Network / Synthesizer specialists) | Planned |
 | TimeSketch export format | Planned |
@@ -489,5 +454,5 @@ To be explicit:
   doesn't
 - [The self-learning loop](./self-learning-loop.md) — the Phase 2 design note
 - [The Memex Bet](./memex-bet.md) — why this architecture
-- [Running on SIFT](./running-on-sift.md) — how to run it
+- [Linux workstation setup](./running-on-sift.md) — how to run it
 - [`CHANGELOG.md`](../CHANGELOG.md) — what has actually shipped

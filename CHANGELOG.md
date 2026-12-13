@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+## [3.0.0] — 2026-12-14 — Investigation and independent evidence checks
+
+### Migration
+
+- Running `analyze.py` without arguments prints help. Use `--all-samples`
+  to request the previous bundled evaluation workflow.
+- `--evidence DIR` checks a prepared collection locally. To send case data
+  to the API, select `--live` and either `--review-model ID` or `--single-model`.
+- Read `summary.json` first. A complete investigation can have no corroborated
+  findings. Check `report.json` for unresolved claims and coverage gaps.
+- See the [migration guide](docs/migration-v3.md) for the new output layout
+  and the [investigation guide](docs/investigations.md) for a worked example.
+
+### Investigation workflow
+
+- Give the analyst and reviewer separate MCP sessions, case directories
+  within the run and chained logs. The reviewer sees the proposed claims
+  and gathers its own evidence.
+- Verify cited call IDs and literal excerpts against the results available
+  to each model. Keep disputes and insufficient evidence visible.
+- Inspect JSON Lines exports with line references and digests. Distinguish
+  whole-file hashes from hashes of a bounded prefix.
+- Report the application version in the CLI, result metadata and both
+  MCP initialization responses. Keep the protocol version independent.
+- Retry without the temperature parameter when the installed SDK rejects it.
+- Include editable draw.io files and PNG previews of both workflows.
+
+### MCP and Sigma
+
+- Apply input validation to all 74 tools, including the 25 external adapters.
+  Reject unexpected keys, bad array items and invalid pagination values.
+  Report failures with `isError` and keep exception text off the wire.
+- Use the configured evidence root for the default Linux cron scan.
+- Keep model credentials out of parser environments. Remove workstation
+  identity and local paths from the sample evaluation summary.
+- Verify JSONL line digests before targeted Sigma checks. Record incomplete
+  scans, malformed records and unsupported rules. Keep the public pack at
+  v2 with 11 rules. Omit raw events from investigation-mode Sigma results.
+- Generate the [MCP reference](docs/mcp-reference.md) from tool declarations
+  and verify it in CI.
+
 ### Changed
 - **Documentation consolidated into `docs/`.** One page per topic, indexed by
   `docs/README.md`. New pages: `overview.md`, `about-the-name.md`,
@@ -44,7 +85,7 @@
   the parent with an empty registry while the children stayed cached, and the
   surface silently shrank to the functions defined in `__init__.py`. Extensions
   now load through a helper that evicts the cached child first, so any import
-  order yields all 73 tools.
+  order restores the complete registered tool set.
 
 ### Added
 - **`tests/test_docs_consistency.py`** — keeps the documentation honest in CI,
@@ -237,8 +278,7 @@ below into a single versioned baseline.
 - `dfir_agent` declares `requests` in `optional-dependencies[live]` for the
   local credential refresh path.
 - `README` test listing completed to all 15 test files; per-test count
-  comments dropped in favor of the `pytest` command as the single source of
-  truth. ATT&CK coverage restated as "108 references across 69 unique
+  comments dropped in favor of running `pytest` to count tests. ATT&CK coverage restated as "108 references across 69 unique
   techniques."
 - Wiki MCP-function catalog synced to the live tool surface (47 native + 25
   SIFT adapters).
@@ -752,7 +792,7 @@ Control).
 
 17 new unit tests; all pass on a clean clone.
 
-### Changed — Single Source of Truth for tool/test/playbook counts
+### Changed — Calculate tool, test and playbook counts from the checkout
 
 Hardcoded counts (`67 / 55 / 35 / 1182 / 10 of 12`) were duplicated across
 README, docs, CHANGELOG, wiki, profile README, GitHub Pages, CI workflow,

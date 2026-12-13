@@ -1,8 +1,8 @@
 # `scripts/eval/` — the evaluation suite
 
-Three runners plus the helpers they share. All three drive the **real**
-pipeline; the only difference is what they run against and whether they call the
-model.
+These runners measure scripted or model-driven sample cases. Comparing
+separate model scores does not test the two-role
+[investigation workflow](../../docs/investigations.md).
 
 | Runner | Calls the model? | Runs against | Answers |
 |---|---|---|---|
@@ -16,27 +16,24 @@ on how models differ on pre-collected case studies.
 
 ## Quick start
 
+Run the scripted regression without an API key.
+
 ```bash
-# 0. fast rig check — no API key
 python3 -m scripts.eval.demo
-
-# 1. self cases, one model (needs a key)
-export ANTHROPIC_API_KEY=sk-ant-...
-python3 -m scripts.eval.self
-
-# 2. self cases, compare models -> out/benchmarks/MODEL-COMPARISON.md
-python3 -m scripts.eval.self \
-    --models claude-haiku-4-5-20251001 claude-sonnet-4-6 claude-opus-4-8
-
-# 3. external datasets (downloads + verifies + adapts on first run)
-python3 -m scripts.eval.external --case external-evaluation/case-01
-
-# stage external data without spending tokens
-python3 -m scripts.eval.external --prepare-only
 ```
 
-`self` and `external` fail fast if `ANTHROPIC_API_KEY` is unset — they always
-check before doing any work.
+The following commands call the model provider and can incur charges.
+Supply `ANTHROPIC_API_KEY` securely. Use two available model IDs in the
+comparison command. External cases can require large downloads.
+
+```bash
+python3 -m scripts.eval.self
+python3 -m scripts.eval.self --models "$FIRST_MODEL" "$SECOND_MODEL"
+python3 -m scripts.eval.external --case external-evaluation/case-01
+```
+
+To prepare external datasets without running model analysis, use
+`python3 -m scripts.eval.external --prepare-only`.
 
 ## Files
 

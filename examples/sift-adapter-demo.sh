@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Agentic-DFIR — SIFT adapter layer demonstration.
+# Agentic-DFIR — external adapter layer demonstration.
 #
-# This script proves that the SIFT adapter layer is correctly wired
+# This script proves that the external adapter layer is correctly wired
 # up by exercising it from end to end:
 #
-#   1. Confirms the full MCP tool surface is registered (native + SIFT adapters)
+#   1. Confirms the full MCP tool surface is registered (native + external adapters)
 #   2. Lists every adapter and its binary-resolution status
 #   3. Calls each available adapter against case-01 evidence
 #      (or skips with a clear reason if the binary is missing)
@@ -29,8 +29,8 @@ B='\033[1;34m'; G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; C='\033[1;36m'; 
 
 echo ""
 echo -e "${C}╔══════════════════════════════════════════════════════════════════╗${N}"
-echo -e "${C}║   Agentic-DFIR — SIFT adapter layer demonstration                ║${N}"
-echo -e "${C}║   Custom MCP server — SIFT adapter layer                         ║${N}"
+echo -e "${C}║   Agentic-DFIR — External adapter demonstration                  ║${N}"
+echo -e "${C}║   Custom MCP server — External adapters                          ║${N}"
 echo -e "${C}╚══════════════════════════════════════════════════════════════════╝${N}"
 echo ""
 
@@ -47,21 +47,21 @@ sift = [t['name'] for t in tools if t['name'].startswith('sift_')]
 
 print(f"  Total registered tools: {len(tools)}")
 print(f"    Native (pure Python): {len(native)}")
-print(f"    SIFT adapters:        {len(sift)}")
+print(f"    external adapters:        {len(sift)}")
 print()
 # Invariants — not exact counts. Adding/removing functions does not require
 # touching this demo. Exact canonical name set is asserted in
 # tests/test_mcp_surface.py.
 assert len(tools) > 0, "no tools registered"
 assert len(native) > 0, "no native tools registered"
-assert len(sift) > 0, "no SIFT adapter tools registered"
+assert len(sift) > 0, "no external adapter tools registered"
 assert len(native) + len(sift) == len(tools), "native + sift counts disagree with total"
 print("  \033[1;32m✓ MCP surface verified\033[0m")
 PY
 echo ""
 
-# ─── 2. SIFT binary detection ────────────────────────────────────────────
-echo -e "${B}═══ 2. SIFT tool binary detection ═══${N}"
+# ─── 2. External binary detection ────────────────────────────────────────────
+echo -e "${B}═══ 2. External tool detection ═══${N}"
 
 declare -a SIFT_BINS=("vol" "MFTECmd" "EvtxECmd" "PECmd" "RECmd" "AmcacheParser" "yara" "log2timeline.py" "psort.py")
 
@@ -184,7 +184,7 @@ PY
 echo ""
 
 # ─── 4. Path traversal still blocked ─────────────────────────────────────
-echo -e "${B}═══ 4. Path traversal still blocked at SIFT layer ═══${N}"
+echo -e "${B}═══ 4. Path traversal still blocked in adapters ═══${N}"
 python3 - <<'PY'
 import os
 from dfir_mcp import call_tool, PathTraversalAttempt
@@ -202,7 +202,7 @@ not_blocked = 0
 
 for malicious in attacks:
     try:
-        # Try to feed a malicious path to a SIFT adapter
+        # Try to feed a malicious path to an external adapter
         call_tool("sift_mftecmd_parse", {"mft_path": malicious})
         # If we get here without exception, that's a problem
         not_blocked += 1
@@ -240,7 +240,7 @@ forbidden = [
     "execute_shell", "write_file", "mount", "umount", "eval",
     "exec_python", "network_egress", "delete_file", "system",
     "spawn_process", "kill_process",
-    # And — make sure we didn't accidentally add a destructive SIFT verb
+    # And — make sure we didn't accidentally add a destructive adapter operation
     "sift_execute_shell", "sift_run_arbitrary", "sift_write",
 ]
 
@@ -257,8 +257,8 @@ echo ""
 
 echo -e "${C}╔══════════════════════════════════════════════════════════════════╗${N}"
 echo -e "${C}║   Demo complete.                                                  ║${N}"
-echo -e "${C}║   - Full MCP tool surface registered (native + SIFT adapters)    ║${N}"
+echo -e "${C}║   - Full MCP tool surface registered (native + external adapters)    ║${N}"
 echo -e "${C}║   - All adapters either invoke OK or fail gracefully              ║${N}"
-echo -e "${C}║   - Path traversal blocked at SIFT layer                          ║${N}"
+echo -e "${C}║   - Path traversal blocked in adapters                          ║${N}"
 echo -e "${C}║   - NEGATIVE surface unbreached                                   ║${N}"
 echo -e "${C}╚══════════════════════════════════════════════════════════════════╝${N}"

@@ -33,7 +33,7 @@ The community-maintained [Anthropic-Cybersecurity-Skills](https://github.com/muk
 |---|:-:|---|
 | `analyzing-windows-amcache-artifacts` | **covered** | `get_amcache` (native). |
 | `analyzing-windows-prefetch-with-python` | **covered** | `parse_prefetch` (native). |
-| `analyzing-mft-for-deleted-file-recovery` | **covered** | `extract_mft_timeline` + SIFT `sift_mftecmd_parse`. |
+| `analyzing-mft-for-deleted-file-recovery` | **covered** | `extract_mft_timeline` + `sift_mftecmd_parse`. |
 | `analyzing-windows-shellbag-artifacts` | **covered** | `parse_shellbags` (native). |
 | `analyzing-lnk-file-and-jump-list-artifacts` | candidate | Native LNK parser would close a small gap. |
 | `analyzing-prefetch-files-for-execution-history` | **covered** | Same as `parse_prefetch`. |
