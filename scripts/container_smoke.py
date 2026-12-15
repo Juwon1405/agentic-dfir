@@ -18,7 +18,7 @@ async def main() -> None:
     assert os.geteuid() != 0
     assert {p.name for p in Path("/sys/class/net").iterdir()} == {"lo"}
     assert "ANTHROPIC_API_KEY" not in os.environ
-    assert _policy()["version"] == 4
+    assert _policy()["version"] == 5
     assert all(
         shutil.which(tool)
         for tool in ("capinfos", "tshark", "fls", "icat", "fsstat", "mmls", "yara")
