@@ -3,7 +3,7 @@
 For prepared evidence directories, use
 [`analyze.py --evidence DIR`](../docs/investigations.md).
 [`investigation.py`](./src/dfir_agent/investigation.py) checks inputs,
-creates a separate directory per live run and coordinates analysis, self-review and optional second-model review.
+creates a separate directory per live run and coordinates analysis, optional self-review and optional second-model review.
 [`review.py`](./src/dfir_agent/review.py) records tool calls, checks citations
 and reconciles the findings. The role instructions live in
 [`investigation.yaml`](../dfir_playbook/investigation.yaml).

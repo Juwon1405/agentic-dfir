@@ -1,6 +1,6 @@
 # External tool adapters
 
-Version 3.2.0 includes 35 external adapters. Use them for memory images, timeline databases, signature scans, decoded Windows artifacts, saved packet captures and raw disk images. The [native catalog](./mcp-function-catalog.md) lists formats handled directly by Python.
+Version 3.3.0 includes 35 external adapters. Use them for memory images, timeline databases, signature scans, decoded Windows artifacts, saved packet captures and raw disk images. The [native catalog](./mcp-function-catalog.md) lists formats handled directly by Python.
 
 ## Why the adapter layer exists
 

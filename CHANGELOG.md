@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [3.3.0] — 2026-12-15 — Self-review on request
+
+- Run the adversarial self-review only with `--self-review`. It re-asks the
+  analysis model, so it shares that model's blind spots, and every run paid for
+  a further model pass. The second-model review stays the default check.
+- Corroborate a claim on valid reviewer support with different file content
+  when no challenge ran, as 3.1 did. With `--self-review`, a claim must still
+  survive the challenge as in 3.2.0.
+- Record `self_review` in `summary.json`. The offline verifier checks a run
+  against it and reads runs from 3.2.0, which have no such field, as challenged.
+- Tell the reviewer that an alternative and test come with a claim only after a
+  challenge (investigation playbook version 5).
+
 ## [3.2.0] — 2026-12-14 — Adversarial self-review and offline analysis
 
 - Run a separate counterevidence search for cited claims, including in

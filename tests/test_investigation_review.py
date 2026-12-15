@@ -64,7 +64,9 @@ def response(rows):
 
 
 class Messages:
-    def __init__(self, primary, secondary, alias=False, challenge_report=None):
+    def __init__(self, primary, secondary, alias=False, challenge_report=None,
+                 challenged=True):
+        self.challenged = challenged
         self.scripts = {
             "A1": primary,
             "C1": response([challenge()])
@@ -96,8 +98,11 @@ class Messages:
                     assert "C1" not in messages[0]["content"]
                     assert "competing explanation" in system[0]["text"]
                     (claim,) = brief["claims_to_check"]
-                    assert claim["alternative"] == challenge()["alternative"]
-                    assert claim["test"] == challenge()["test"]
+                    if self.challenged:
+                        assert claim["alternative"] == challenge()["alternative"]
+                        assert claim["test"] == challenge()["test"]
+                    else:
+                        assert not {"alternative", "test"} & claim.keys()
                     assert not {"outcome", "reason", "citations"} & claim.keys()
             spec = {x["name"]: x["input_schema"] for x in kwargs["tools"]}
             assert "parse_jsonl_events" in spec
@@ -145,10 +150,11 @@ def case(tmp_path):
     return root, folder
 
 
-def execute(case, primary, secondary=None, *, alias=False, challenge_report=None):
+def execute(case, primary, secondary=None, *, alias=False, challenge_report=None,
+            self_review=True):
     root, folder = case
     client = SimpleNamespace(
-        messages=Messages(primary, secondary, alias, challenge_report)
+        messages=Messages(primary, secondary, alias, challenge_report, self_review)
     )
     before = {f.name: f.read_bytes() for f in root.iterdir()}
     result = asyncio.run(
@@ -162,6 +168,7 @@ def execute(case, primary, secondary=None, *, alias=False, challenge_report=None
             context="Test an initial lead",
             iterations=2,
             client=client,
+            self_review=self_review,
         )
     )
     assert result == 0
@@ -175,7 +182,7 @@ def test_three_mcp_sessions_with_audit_and_usage(case):
     assert report["status"] == "reviewed"
     summary = json.loads((case[1] / "summary.json").read_text())
     policy = live._PLAYBOOK_DIR / "investigation.yaml"
-    assert summary["playbook_version"] == 4
+    assert summary["playbook_version"] == 5
     assert summary["playbook_sha256"] == hashlib.sha256(policy.read_bytes()).hexdigest()
     item = report["findings"][0]
     assert summary["challenge"]["outcomes"] == {"claim_survives": 1}
@@ -206,6 +213,56 @@ def test_three_mcp_sessions_with_audit_and_usage(case):
         assert audit["output_digest"].startswith("sha256:")
         assert "synthetic untrusted text" not in json.dumps(audit)
     assert json.loads((case[1] / "findings.json").read_text()) == report["findings"]
+
+
+def test_self_review_runs_only_when_asked(case):
+    turns, report = execute(
+        case, response([finding()]), response([decision()]), self_review=False
+    )
+    assert turns == ["first", "first", "second", "second"]
+    assert report["status"] == "reviewed"
+    (item,) = report["findings"]
+    assert item["status"] == "corroborated" and "challenge" not in item
+    assert not (case[1] / "challenge").exists()
+    assert not (case[1] / "challenges.json").exists()
+    summary = json.loads((case[1] / "summary.json").read_text())
+    assert summary["self_review"] is False and "challenge" not in summary
+
+
+def test_without_self_review_same_content_is_not_corroboration(case):
+    turns, report = execute(
+        case, response([finding()]), response([decision(ref="R1")]), self_review=False
+    )
+    assert report["findings"][0]["review"]["source_comparison"] == "different_content"
+    (case[0] / "second.jsonl").write_bytes((case[0] / "events.jsonl").read_bytes())
+    folder = case[1] / "again"
+    folder.mkdir(mode=0o700)
+    turns, report = execute(
+        (case[0], folder), response([finding()]), response([decision()]),
+        self_review=False,
+    )
+    assert not report["findings"]
+    assert report["unresolved"][0]["status"] == "insufficient"
+
+
+def test_single_model_without_self_review_leaves_claims_unreviewed(case):
+    turns, report = execute(case, response([finding()]), self_review=False)
+    assert turns == ["first", "first"]
+    assert report["status"] == "single_model"
+    (row,) = report["unresolved"]
+    assert row["status"] == "unreviewed" and "challenge" not in row
+
+
+def test_cli_self_review_is_off_by_default():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import analyze
+
+    parser = analyze.build_parser()
+    assert parser.parse_args(["--evidence", "x"]).self_review is False
+    assert parser.parse_args(["--evidence", "x", "--self-review"]).self_review is True
 
 
 def test_single_model_does_not_imply_review(case):
@@ -468,6 +525,7 @@ def test_live_cli_uses_sdk_without_sending_data(case, monkeypatch):
             review_model="second",
             single=False,
             iterations=2,
+            self_review=True,
         )
         == 0
     )

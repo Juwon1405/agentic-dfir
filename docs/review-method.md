@@ -1,5 +1,8 @@
 # How to evaluate self-review
 
+Self-review runs only with `--self-review`. The tables below describe a run
+that used it.
+
 An event in a client log says a session ended. Log rotation might have closed
 the record while the actual connection continued. A broker event for the same
 session and time can distinguish those explanations. A second copy of the

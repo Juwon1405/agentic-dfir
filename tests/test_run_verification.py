@@ -18,11 +18,12 @@ def _write(path, value):
     path.write_text(json.dumps(value) + "\n", encoding="utf-8")
 
 
-def _run(inputs, findings, dual):
+def _run(inputs, findings, dual, self_review=True):
     scenario.execute(
         inputs,
         scenario.response(findings),
         scenario.response([scenario.decision()]) if dual else None,
+        self_review=self_review,
     )
     root = inputs[1]
     path = root / "manifest.json"
@@ -49,6 +50,22 @@ def test_passes_and_external_digest(case, capsys):
     assert not verify.verify_run(root)["anchored"]
     with pytest.raises(FileExistsError):
         verify.seal_run(root)
+
+
+def test_a_run_without_self_review_verifies(case):
+    root, anchor = _run(case, [scenario.finding()], True, self_review=False)
+    result = verify.verify_run(root, anchor)
+    assert result["findings"] == 1 and result["challenged_claims"] == 0
+    assert set(result["unique_cited_sources"]) == {"analyst", "reviewer"}
+
+
+def test_a_challenge_file_without_self_review_is_refused(case):
+    root, _ = _run(case, [scenario.finding()], True, self_review=False)
+    summary = _load(root / "summary.json")
+    summary["self_review"] = True
+    _write(root / "summary.json", summary)
+    with pytest.raises(Exception):
+        verify.verify_run(root)
 
 
 @pytest.mark.parametrize(

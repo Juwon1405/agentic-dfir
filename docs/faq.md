@@ -58,7 +58,7 @@ mounts. See [Threat model](./threat-model.md).
 
 Yes. A model can quote a real event and draw the wrong conclusion. For
 `--evidence` investigations the controller checks citations against tool
-output. Invalid primary citations leave a claim unsupported. The analyst starts a fresh session to look for counterevidence.
+output. Invalid primary citations leave a claim unsupported. With `--self-review`, the analysis model also starts a fresh session to look for counterevidence.
 A second model can check the claim independently. Verify the original records yourself.
 
 ### What if the LLM ignores the system prompt?

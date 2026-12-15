@@ -169,6 +169,7 @@ async def run(
     context: str | None,
     iterations: int,
     client,
+    self_review: bool = False,
 ) -> int:
     from .review import candidates, challenge_candidates, reconcile, run_pass
     from .verify import seal_run
@@ -178,6 +179,7 @@ async def run(
         "case_id": label,
         "model": model,
         "review_model": reviewer,
+        "self_review": self_review,
         "metadata_sha256": inputs.metadata_sha256,
         "file_count": inputs.files,
         "suggested_tools": inputs.suggested_tools,
@@ -217,7 +219,7 @@ async def run(
         for row in rows
         if row["citations"]
     ]
-    if checks:
+    if checks and self_review:
         summary["stage"] = "challenge"
         _save(folder, "summary.json", summary)
         challenge = await run_pass(
@@ -328,11 +330,12 @@ def investigate(
     review_model: str | None,
     single: bool,
     iterations: int,
+    self_review: bool = False,
 ) -> int:
     label = "investigation" if case_id is None else case_id
     try:
         root, parent = _paths(evidence, output, label)
-        if live or single or review_model is not None:
+        if live or single or self_review or review_model is not None:
             _check_models(model, review_model, single)
         inputs = inventory(root)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -383,6 +386,7 @@ def investigate(
                     context=context,
                     iterations=iterations,
                     client=client,
+                    self_review=self_review,
                 )
             )
     except (

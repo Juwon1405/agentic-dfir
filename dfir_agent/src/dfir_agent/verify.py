@@ -117,14 +117,18 @@ def _claims(data: dict, calls: dict) -> dict:
     rows = _by_id(findings + report["unresolved"])
     candidates = _by_id(data["candidates.json"])
     challenges = _by_id(data.get("challenges.json", []))
+    cited_ids = {k for k, v in candidates.items() if v["citations"]}
+    # Runs from 3.2.0 record no switch; they always challenged their cited claims.
+    self_review = summary.get("self_review", True)
+    _require(isinstance(self_review, bool))
     _require(rows.keys() == candidates.keys())
-    _require(challenges.keys() == {k for k, v in candidates.items() if v["citations"]})
+    _require(challenges.keys() == (cited_ids if self_review else set()))
     _require(bool(challenges) == ("challenge" in calls))
-    _require(("reviewer" in calls) == bool(challenges and summary["review_model"]))
+    _require(("reviewer" in calls) == bool(cited_ids and summary["review_model"]))
     _require(dict(Counter(row["status"] for row in rows.values())) == summary["counts"])
     if not rows:
         status = "no_findings"
-    elif not challenges:
+    elif not cited_ids:
         status = "unsupported"
     elif "reviewer" not in calls:
         status = "single_model"
@@ -139,33 +143,38 @@ def _claims(data: dict, calls: dict) -> dict:
             _require(row[field] == original[field])
         first = _sources(row, calls["analyst"])
         cited["analyst"].update(first)
-        if key not in challenges:
+        if key not in cited_ids:
             _require(row["status"] == original["status"] == "unsupported")
             _require("challenge" not in row and "review" not in row)
             continue
         _require(original["status"] == "unreviewed")
-        challenge = row["challenge"]
-        _require("id" not in challenge and challenges[key] == {"id": key, **challenge})
-        other = _sources(challenge, calls["challenge"])
-        cited["challenge"].update(other)
-        distinct += int(bool(first and other - first))
-        gate = _challenge_gate(row, challenge["citations"])
-        _require(challenge["evidence_check"] == gate)
-        _require(
-            challenge["proposed_outcome"]
-            in ("claim_survives", "claim_contradicted", "unresolved")
-        )
-        outcome = (
-            challenge["proposed_outcome"]
-            if gate == "different_content"
-            else "unresolved"
-        )
-        _require(challenge["outcome"] == outcome)
-        expected = {
-            "claim_survives": "unreviewed",
-            "claim_contradicted": "disputed",
-            "unresolved": "insufficient",
-        }[outcome]
+        if self_review:
+            challenge = row["challenge"]
+            _require("id" not in challenge and challenges[key] == {"id": key, **challenge})
+            other = _sources(challenge, calls["challenge"])
+            cited["challenge"].update(other)
+            distinct += int(bool(first and other - first))
+            gate = _challenge_gate(row, challenge["citations"])
+            _require(challenge["evidence_check"] == gate)
+            _require(
+                challenge["proposed_outcome"]
+                in ("claim_survives", "claim_contradicted", "unresolved")
+            )
+            outcome = (
+                challenge["proposed_outcome"]
+                if gate == "different_content"
+                else "unresolved"
+            )
+            _require(challenge["outcome"] == outcome)
+            expected = {
+                "claim_survives": "unreviewed",
+                "claim_contradicted": "disputed",
+                "unresolved": "insufficient",
+            }[outcome]
+        else:
+            _require("challenge" not in row)
+            outcome = None
+            expected = "unreviewed"
         if "reviewer" in calls:
             review = row["review"]
             last = _sources(review, calls["reviewer"])
@@ -182,7 +191,7 @@ def _claims(data: dict, calls: dict) -> dict:
             ):
                 expected = "disputed"
             elif (
-                outcome == "claim_survives"
+                outcome in ("claim_survives", None)
                 and verdict == "support"
                 and comparison == "different_content"
                 and not any(

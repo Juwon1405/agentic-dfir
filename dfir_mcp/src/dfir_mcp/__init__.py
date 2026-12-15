@@ -18,7 +18,7 @@ _DFIR_CORR_SRC = Path(__file__).resolve().parent.parent.parent.parent / "dfir_co
 if _DFIR_CORR_SRC.exists() and str(_DFIR_CORR_SRC) not in sys.path:
     sys.path.insert(0, str(_DFIR_CORR_SRC))
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 
 EVIDENCE_ROOT = Path(os.environ.get("DFIR_EVIDENCE_ROOT", "/mnt/evidence"))
 

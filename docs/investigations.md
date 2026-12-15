@@ -4,7 +4,7 @@ Start with a prepared, read-only directory. Keep the originals, acquisition
 hashes and collection notes separately. The operator controls what goes into
 the directory. Use a copy with only the records you are allowed to process.
 
-Check that `python3 analyze.py --version` prints `Agentic-DFIR 3.2.0`.
+Check that `python3 analyze.py --version` prints `Agentic-DFIR 3.3.0`.
 For scripts built around earlier versions, see the [migration guide](./migration-v3.md).
 
 ## Check the input on this machine
@@ -22,7 +22,7 @@ python3 analyze.py --evidence "$EXAMPLE/evidence" --case-id EXAMPLE \
 ```
 
 Expect one file in the inventory. The local JSON response includes
-`mode` set to `preflight` and `agent_version` set to `3.2.0`.
+`mode` set to `preflight` and `agent_version` set to `3.3.0`.
 Preflight creates no result directory. It checks for readable regular files,
 rejects symbolic links and blocks output paths inside the collection. It lists up to 200 relative paths.
 It cannot verify mount permissions, artifact completeness or parser coverage.
@@ -63,8 +63,8 @@ The investigation controller converts values that start with the evidence direct
 
 ## How review handles duplicate evidence
 
-The challenge and reviewer passes each compare their cited sources against
-the analyst's. To corroborate a claim, all three passes need full file
+The reviewer pass, and the challenge pass when `--self-review` runs it, each
+compare their cited sources against the analyst's. To corroborate a claim, all three passes need full file
 SHA-256 digests. Each later pass must cite at least one digest absent from
 the analyst's citations. The two later passes can examine the same second
 source in separate sessions. A renamed copy or a prefix digest alone
@@ -109,26 +109,28 @@ primary model still tests its own claims. No candidate enters
    It proposes findings and cites tool results such as `A1`. The controller
    checks each excerpt against the text visible to that session. With no
    validly cited claims, the run skips the remaining model passes.
-2. The primary model starts a new conversation and MCP session for the
-   [challenge](#adversarial-self-review). It receives the inventory and each
+2. With `--self-review`, the primary model starts a new conversation and MCP
+   session for the [challenge](#adversarial-self-review). It receives the inventory and each
    eligible claim's ID, title and evidence summary. It must collect its own
    evidence and cite results such as `C1`.
-3. In dual-model mode, the reviewer receives the inventory, claims, proposed
-   alternatives and tests. The controller withholds the challenge outcomes
+3. In dual-model mode, the reviewer receives the inventory, the claims and,
+   after a challenge, its proposed alternatives and tests. The controller withholds the challenge outcomes
    and citations. The reviewer makes its own MCP calls and cites results
    such as `R1`.
 4. The controller checks claim IDs, excerpts, source digests, audit chains,
-   tool declarations and collection metadata. Only a claim that survives
-   the challenge and receives valid reviewer support can enter `findings.json`.
+   tool declarations and collection metadata. A claim enters `findings.json`
+   only with valid reviewer support on different file content and, when the
+   challenge ran, only if it survived the challenge.
 
 Each pass has its own `--max-iterations` limit and up to four times that
 many tool calls. At the limit the loop can request a final report without
-tools. Budget for up to two passes with one model or three passes with two
-models. The iteration limit does not cap charges.
+tools. Budget for one pass with one model or two passes with two models,
+plus one pass when `--self-review` is set. The iteration limit does not cap charges.
 
 ## Adversarial self-review
 
-The design draws on [Mulder](https://github.com/calebevans/mulder), which
+Self-review is off by default and runs with `--self-review`. It adds a model
+pass for every run with cited claims. The design draws on [Mulder](https://github.com/calebevans/mulder), which
 gives alternative explanations a separate investigation phase. Here the
 primary model must use new tool calls to test a benign explanation or
 another possible source of a false positive for each cited claim.
@@ -162,18 +164,18 @@ Start with `summary.json`. Check `agent_version` and require `stage` to be
 `complete` before using a run. A partial run can retain its candidate file and audit trail.
 The controller records `playbook_version` and `playbook_sha256` when it
 loads `dfir_playbook/investigation.yaml`. Compare the digest with the file
-used for a repeat run. All roles use the same loaded copy of version 4.
+used for a repeat run. All roles use the same loaded copy of version 5.
 
 | Run status | What to do |
 |---|---|
 | `reviewed` | Check the original evidence for each corroborated claim. Model agreement does not guarantee correctness. |
 | `needs_review` | Inspect disputed, insufficient or unsupported items in `report.json` alongside the corroborated findings. |
-| `single_model` | Examine the challenge results and check the candidates manually. No second model reviewed them. |
+| `single_model` | Check the candidates manually, with the challenge results when `--self-review` ran. No second model reviewed them. |
 | `unsupported` | The controller could not validate any primary citation. Examine the calls and the coverage. |
 | `no_findings` | The analyst returned an empty list. This does not establish absence of activity. |
 | `incomplete` | Stop. Check the last stage, input stability, provider access and tool availability before starting another run. |
 
-`candidates.json` holds the original proposals. When the challenge completes,
+`candidates.json` holds the original proposals. `summary.json` records `self_review`. When the challenge runs and completes,
 `challenges.json` records the claim ID, alternative, test, outcome, reason
 and citations for each eligible claim. Compare each row with the matching
 `challenge` in `report.json` and the session statistics in

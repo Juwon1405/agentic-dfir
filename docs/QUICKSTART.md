@@ -6,7 +6,7 @@ installing a collector or downloading a dataset.
 
 For an offline container, start with the [Docker guide](./docker.md).
 
-These instructions apply to the 3.2.0 source tree. If you have an existing
+These instructions apply to the 3.3.0 source tree. If you have an existing
 workflow, read the [migration guide](./migration-v3.md) before running it.
 
 ## Install the analysis packages
@@ -23,7 +23,7 @@ python3 analyze.py --version
 python3 analyze.py --help
 ```
 
-Confirm that the version command prints `Agentic-DFIR 3.2.0`. Continue in
+Confirm that the version command prints `Agentic-DFIR 3.3.0`. Continue in
 this directory with the same virtual environment active. The native Python
 parsers work without optional external tools.
 The [operator guide](./operator-guide.md) covers the full installer, which
@@ -79,7 +79,8 @@ that a claim must pass.
 |---|---|
 | `--context TEXT` | Provide an initial lead that the agent can test. |
 | `--max-iterations N` | Limit the loop to 1–50 iterations per pass. This does not cap the bill. |
-| `--single-model` | Replace `--review-model ID` to keep self-review and omit the second model. No findings can be corroborated. |
+| `--single-model` | Replace `--review-model ID` to omit the second model. No findings can be corroborated. |
+| `--self-review` | Add a counterevidence pass of the analysis model before review. Off by default; one more model pass. |
 | `--out DIR` | Choose a private parent directory for results. The default is `out/custom`. |
 
 ## Read a run

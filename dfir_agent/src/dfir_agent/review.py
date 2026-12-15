@@ -472,8 +472,11 @@ def reconcile(rows: list[dict], review: Pass) -> list[dict]:
             comparison = "different_content"
         else:
             comparison = "same_content"
-        challenge = row.get("challenge", {})
-        if challenge.get("outcome") == "claim_contradicted":
+        # A run without self-review has no challenge record, and corroboration
+        # rests on the reviewer alone. When the challenge ran, the claim must also
+        # have survived it on different file content.
+        challenge = row.get("challenge")
+        if challenge and challenge.get("outcome") == "claim_contradicted":
             status = "disputed"
         elif status == "corroborated" and (
             comparison != "different_content"
@@ -481,8 +484,13 @@ def reconcile(rows: list[dict], review: Pass) -> list[dict]:
                 r.get("partial") or not r.get("source_sha256")
                 for r in refs + row["citations"]
             )
-            or challenge.get("outcome") != "claim_survives"
-            or challenge.get("evidence_check") != "different_content"
+            or (
+                challenge is not None
+                and (
+                    challenge.get("outcome") != "claim_survives"
+                    or challenge.get("evidence_check") != "different_content"
+                )
+            )
         ):
             status = "insufficient"
         result.append(

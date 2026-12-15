@@ -1,12 +1,18 @@
-# Move an investigation workflow to Agentic-DFIR 3.2.0
+# Move an investigation workflow to Agentic-DFIR 3.3.0
 
 A successful command can mean **only the local check ran**. A live
 investigation requires an explicit choice of review mode. Keep older results
 with the versions that produced them.
 
+## Changes since 3.2
+
+Self-review is off by default. Add `--self-review` to run the challenge pass
+as 3.2.0 did. Without it, a claim is corroborated by valid reviewer support on
+different file content alone, and `summary.json` records `self_review: false`.
+
 ## Changes since 3.1
 
-Allow for the extra challenge pass and preserve `challenges.json` when
+With `--self-review`, allow for the extra challenge pass and preserve `challenges.json` when
 present. Save the SHA-256 printed after completion outside the run
 directory. Check `manifest.json` using the [offline verifier](./run-verification.md).
 Older runs lack this manifest. Keep the original files and their version.
@@ -20,16 +26,16 @@ in a fresh environment. Run this command from the project directory.
 python3 analyze.py --version
 ```
 
-Expect `Agentic-DFIR 3.2.0`. Stop if the version differs. An older
+Expect `Agentic-DFIR 3.3.0`. Stop if the version differs. An older
 `--evidence` command may call a model immediately.
 
 ## Update commands and result readers
 
-| Task | Earlier workflow | 3.2.0 workflow |
+| Task | Earlier workflow | 3.3.0 workflow |
 |---|---|---|
 | Run without arguments | Started the available bundled evaluations. | Prints help. Choose `--all-samples` explicitly for live sample evaluation. |
 | Inspect evidence | `--evidence DIR` started live analysis. | `--evidence DIR --preflight` prints a local JSON inventory. Preflight is the default for `--evidence` and creates no run. |
-| Request analysis | A single model proposed findings. | Add `--live --model ID --review-model OTHER_ID` for a separate review session. Use `--live --single-model` to keep the self-review and omit the second model. |
+| Request analysis | A single model proposed findings. | Add `--live --model ID --review-model OTHER_ID` for a separate review session. Use `--live --single-model` to omit the second model, and `--self-review` to add the challenge pass. |
 | Set a label | The label could depend on the evidence directory's parent name. | Set `--case-id` explicitly. The default is `investigation`. Use 1–80 ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit. |
 | Locate results | Code could look for a timestamp under `out/custom/<case-id>/`. | Use the directory printed after `Results:`. The layout is `<out>/<case-id>/run-*`. `--out` defaults to `out/custom`. |
 | Check completion | A script might read `findings.json` as soon as it appeared. | Check the process exit code and `summary.json`. Require `stage` to be `complete`. Inspect `status` and `agent_version`. |
@@ -67,13 +73,13 @@ python3 analyze.py --evidence "$EVIDENCE" --case-id CASE-001 \
     --out "$RESULTS" --preflight
 ```
 
-Check for `mode` equal to `preflight` and `agent_version` equal to `3.2.0`.
+Check for `mode` equal to `preflight` and `agent_version` equal to `3.3.0`.
 The inventory digest covers file metadata. Preserve the acquisition hashes
 separately to check the original file contents.
 
 ## Update a 3.1 reader
 
-The [challenge pass](./investigations.md#adversarial-self-review) uses
+With `--self-review`, the [challenge pass](./investigations.md#adversarial-self-review) uses
 the primary model again when the analyst provides valid citations.
 Budget for the extra calls even in single-model mode. Apply iteration
 limits per pass. Look for `challenge` in `summary.json` and a separate
@@ -83,7 +89,7 @@ Read `challenges.json` only when the challenge ran and completed. Join
 entries to candidates by `id`. A surviving claim still needs support from
 the second model. Read the final status from `report.json` even when
 `review.verdict` says `support`. A contradiction or an unresolved challenge
-blocks corroboration. Older runs have no challenge records.
+blocks corroboration. Runs without `--self-review` and runs older than 3.2.0 have no challenge records.
 
 ## Review changes since 3.0
 
@@ -113,7 +119,7 @@ from pathlib import Path
 
 directory = Path(sys.argv[1])
 summary = json.loads((directory / "summary.json").read_text())
-if summary.get("agent_version") != "3.2.0" or summary.get("stage") != "complete":
+if summary.get("agent_version") != "3.3.0" or summary.get("stage") != "complete":
     raise SystemExit("Check the run version and completion stage")
 report = json.loads((directory / "report.json").read_text())
 print(summary["status"], len(report["findings"]), len(report["unresolved"]))

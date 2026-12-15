@@ -94,7 +94,7 @@ Velociraptor at all.)
 
 ### An external adapter raises `SiftToolNotFoundError`
 
-Version 3.2.0 registers 35 external adapters even when their executables are unavailable. Run `python3 scripts/check_sift_tools.py` in the server environment. For Volatility 3, the Windows utilities, Plaso or YARA, check the [binary overrides](./sift-adapter-layer.md#how-each-adapter-resolves-its-binary).
+Version 3.3.0 registers 35 external adapters even when their executables are unavailable. Run `python3 scripts/check_sift_tools.py` in the server environment. For Volatility 3, the Windows utilities, Plaso or YARA, check the [binary overrides](./sift-adapter-layer.md#how-each-adapter-resolves-its-binary).
 
 ### A disk or capture tool returns `tool_not_found`
 
@@ -118,7 +118,7 @@ run without a key.
 
 ### A successful command produced no findings file
 
-Check whether the output contains `"mode": "preflight"`. In version 3.2.0
+Check whether the output contains `"mode": "preflight"`. In version 3.3.0
 a successful preflight prints an inventory without creating an investigation
 directory. For an authorized live run, choose `--live` and either
 `--review-model ID` or `--single-model`. Read the

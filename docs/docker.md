@@ -70,12 +70,12 @@ docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
   --mount "type=bind,source=$EVIDENCE_DIR,target=/evidence,readonly,bind-recursive=disabled" \
   --mount "type=bind,source=$RESULTS_DIR,target=/results,bind-recursive=disabled" \
-  --env ANTHROPIC_API_KEY agentic-dfir:3.2.0 \
+  --env ANTHROPIC_API_KEY agentic-dfir:3.3.0 \
   python analyze.py --evidence /evidence --out /results --live \
     --model "$PRIMARY_MODEL" --review-model "$REVIEW_MODEL"
 ```
 
-The analyst, challenge and reviewer can each incur model charges. See the
+The analyst, the reviewer and, with `--self-review`, the challenge can each incur model charges. See the
 [investigation guide](./investigations.md) for limits and report semantics.
 Save the printed manifest digest separately. To [verify the run](./run-verification.md)
 offline, set `RUN_DIR` to the completed host directory and `EXPECTED` to the

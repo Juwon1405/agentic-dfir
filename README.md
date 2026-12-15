@@ -13,7 +13,7 @@
 
 # Agentic-DFIR
 
-**Version 3.2.0** | [Docker](./docs/docker.md) | [Self-review](./docs/review-method.md) | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
+**Version 3.3.0** | [Docker](./docs/docker.md) | [Self-review](./docs/review-method.md) | [Migration guide](./docs/migration-v3.md) | [Investigation guide](./docs/investigations.md)
 
 Agentic-DFIR helps digital forensics and incident response teams examine
 collected evidence with read-only tools.
@@ -69,7 +69,7 @@ python3 analyze.py --version
 python3 analyze.py --evidence /path/to/evidence --case-id CASE-001 --preflight
 ```
 
-Check that the version command prints `Agentic-DFIR 3.2.0`. Replace
+Check that the version command prints `Agentic-DFIR 3.3.0`. Replace
 `/path/to/evidence` with a prepared, read-only evidence directory.
 
 Preflight runs locally without an API key. Running `python3 analyze.py` on its
@@ -111,9 +111,10 @@ mode leaves all candidates for human review.
   defined set of forensic functions. It has no general shell or file writer.
   The [boundary tests](./tests/test_mcp_bypass.py) check that restriction.
 
-- **[Adversarial self-review](./docs/investigations.md#adversarial-self-review).**
-  The primary model tests a benign explanation or a possible false positive
-  with new MCP calls. Read `challenges.json` to see the test and its evidence.
+- **[Adversarial self-review](./docs/investigations.md#adversarial-self-review)** (optional).
+  With `--self-review`, the primary model tests a benign explanation or a
+  possible false positive with new MCP calls. Read `challenges.json` to see the
+  test and its evidence. It is off by default: it adds a model pass.
 
 - **Evidence review.** Follow the cited tool calls back to the artifacts.
   For a worked example, the [bundled reference case](./docs/case-ip-kvm.md)
@@ -138,7 +139,7 @@ The [documentation index](./docs/README.md) links to the guides and package refe
 |---|---|---|
 | Start here | [Documentation index](./docs/README.md) | Every page in `docs/`, grouped, with a one-line description each. |
 | | [Quick start](./docs/QUICKSTART.md) | Check a prepared directory, run a live investigation, or try the offline demo. |
-| | [Migrate to 3.2.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
+| | [Migrate to 3.3.0](./docs/migration-v3.md) | Update commands, result paths and automated readers. |
 | | [Investigations](./docs/investigations.md) | Review proposed findings, check citations and interpret the results. |
 | | [Overview](./docs/overview.md) | How the agent examines evidence and checks competing explanations. |
 | | [Operator guide](./docs/operator-guide.md) | Install, requirements, evidence-mounting discipline, both run modes, reading and verifying the output, running the tests. |

@@ -1,6 +1,6 @@
 # Platform support
 
-Version 3.2.0 registers 120 MCP tools across 85 native tools and 35 external adapters. Use the [catalog](./mcp-function-catalog.md) to select a parser and the [tool reference](./mcp-reference.md) to check its parameters.
+Version 3.3.0 registers 120 MCP tools across 85 native tools and 35 external adapters. Use the [catalog](./mcp-function-catalog.md) to select a parser and the [tool reference](./mcp-reference.md) to check its parameters.
 
 **Analysis host.** The full installer targets Linux and supports package installation with `apt-get`, `dnf` or `yum`. Packages require Python 3.10 or newer. Check [prerequisites](./operator-guide.md#prerequisites) and optional binaries on the analysis host before selecting an adapter.
 

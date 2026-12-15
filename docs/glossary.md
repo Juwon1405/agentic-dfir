@@ -129,7 +129,7 @@ The reasoning pattern Agentic-DFIR implements: form hypothesis → call typed to
 
 ### External adapter
 
-A typed MCP wrapper around a specific external operation. Version 3.2.0 includes 35 external adapters. The 29 `sift_` entries include four disk image readers. The six `pcap_` entries read saved captures. Check [external adapters](./sift-adapter-layer.md) and [offline adapters](./offline-adapters.md) for executables and limits.
+A typed MCP wrapper around a specific external operation. Version 3.3.0 includes 35 external adapters. The 29 `sift_` entries include four disk image readers. The six `pcap_` entries read saved captures. Check [external adapters](./sift-adapter-layer.md) and [offline adapters](./offline-adapters.md) for executables and limits.
 
 ### Sigma
 
@@ -137,7 +137,7 @@ Open YAML-based signature format for security event log detection. Vendor-agnost
 
 ### Surface
 
-The callable MCP registry. Version 3.2.0 contains 120 MCP tools made up of 85 native tools and 35 external adapters. The [tool reference](./mcp-reference.md) lists each schema. Registration alone does not confirm installation of external programs.
+The callable MCP registry. Version 3.3.0 contains 120 MCP tools made up of 85 native tools and 35 external adapters. The [tool reference](./mcp-reference.md) lists each schema. Registration alone does not confirm installation of external programs.
 
 ### `_safe_resolve`
 

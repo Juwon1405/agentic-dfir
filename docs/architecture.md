@@ -81,7 +81,7 @@ Editable source: [`dfir-architecture.drawio`](./dfir-architecture.drawio).
 2. **Primary analysis.** With `--live`, the model queries the MCP server and
    proposes findings with references to results. The controller checks cited
    excerpts against the text available to that model.
-3. **Adversarial self-review.** The primary model tests an alternative
+3. **Adversarial self-review (optional, `--self-review`).** The primary model tests an alternative
    explanation for each cited claim in a fresh session. It records the
    test, the evidence and whether the claim survived.
 4. **Second model.** With `--review-model ID`, a separate model receives

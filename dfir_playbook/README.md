@@ -16,10 +16,12 @@ The controller sets `include_event` to `false` for these calls. Each role
 checks the original event and looks for another artifact. A repeated rule
 match on one event adds no new source of evidence.
 
-The challenge runs in both live review modes when the analyst supplies
-valid citations. A separate reviewer sees the proposed alternative and
-test without the challenge outcome or citations. Only claims that survive
-the challenge and receive valid reviewer support can be corroborated.
+The challenge runs only with `--self-review`, in either live review mode, when the
+analyst supplies validly cited claims. The reviewer then receives each claim's
+alternative and test without the challenge outcome or citations. With the
+challenge, only claims that survive it and receive valid reviewer support can
+be corroborated; without it, valid reviewer support on different file content
+is enough.
 
 The [review code](../dfir_agent/src/dfir_agent/review.py) checks model
 output, call references and quotes. Keep the YAML output examples in sync

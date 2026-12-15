@@ -20,7 +20,7 @@ names. Mount the evidence read-only and store derived files separately.
 | **Native** | 85 | Python readers in `src/dfir_mcp/` | Use supported artifacts or prepared exports |
 | **External adapters** | 35 | `sift_adapters/` and `_offline.py` | Check the executable for the selected operation |
 
-Version 3.2.0 registers 120 MCP tools. Of the 29 `sift_` entries, four read raw disk images. The six `pcap_` entries read saved captures. Registration does not check executable availability. To inspect the current count, run the following command.
+Version 3.3.0 registers 120 MCP tools. Of the 29 `sift_` entries, four read raw disk images. The six `pcap_` entries read saved captures. Registration does not check executable availability. To inspect the current count, run the following command.
 
 ```bash
 PYTHONPATH=dfir_audit/src:dfir_mcp/src:dfir_agent/src:dfir_corr/src \

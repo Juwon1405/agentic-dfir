@@ -1,6 +1,6 @@
 services:
   dfir:
-    image: agentic-dfir:3.2.0
+    image: agentic-dfir:3.3.0
     build: .
     network_mode: none
     read_only: true

@@ -1,6 +1,6 @@
 # MCP function catalog
 
-Version 3.2.0 registers 120 MCP tools. This catalog covers the evidence used by the 85 native tools. The [35 external adapters](./sift-adapter-layer.md) require separate executables. Use the [MCP tool reference](./mcp-reference.md) for argument names, types, defaults and limits.
+Version 3.3.0 registers 120 MCP tools. This catalog covers the evidence used by the 85 native tools. The [35 external adapters](./sift-adapter-layer.md) require separate executables. Use the [MCP tool reference](./mcp-reference.md) for argument names, types, defaults and limits.
 
 List the tools available in a checkout with the following command.
 
